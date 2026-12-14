@@ -119,7 +119,13 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          # Maven Central 偶尔会对 GitHub 出口 IP 返回 429，重试几次更稳（仓库已配镜像）
+          for attempt in 1 2 3; do
+            ./gradlew assembleDebug && break
+            if [ "$attempt" = "3" ]; then exit 1; fi
+            echo "构建失败，30 秒后重试（第 $attempt 次）..."
+            sleep 30
+          done
       - name: 整理产物（arm64）
         run: |
           mkdir -p release-android
