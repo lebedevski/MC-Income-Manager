@@ -30,6 +30,27 @@
 /** 生态费（平台抽成）的预估基准：流水先扣 30%。 */
 export const ECO_FEE_RATE = 0.3;
 
+/**
+ * 当前生效的生态费率。
+ * 默认 30%，但如果能从历史结算单（2026-01 起）逆推出真实值，就改用逆推值。
+ * 由 `setActiveEcoFeeRate()` 写入，所有预估（设置页试算、监听到手率、收益测算）共用。
+ */
+let activeEcoFeeRate: number | null = null;
+
+/** 设置当前生态费率（null = 回退到 30% 基准） */
+export function setActiveEcoFeeRate(rate: number | null): void {
+  if (rate === null || !Number.isFinite(rate)) {
+    activeEcoFeeRate = null;
+    return;
+  }
+  activeEcoFeeRate = Math.min(Math.max(rate, 0), 1);
+}
+
+/** 读当前生态费率（没有逆推值时就是 30%） */
+export function getActiveEcoFeeRate(): number {
+  return activeEcoFeeRate === null ? ECO_FEE_RATE : activeEcoFeeRate;
+}
+
 /** 每档作品激励最多几个作品（多出来的降档拿钱，原库口述为"每级最多 3 个"）。 */
 export const MAX_MODULES_PER_LEVEL = 3;
 
@@ -190,7 +211,7 @@ export function subsidyPercentOf(monthFlow: number): number {
 export function developerShareDiamonds(
   flow: number,
   subsidyPercent: number,
-  ecoFeeRate: number = ECO_FEE_RATE,
+  ecoFeeRate: number = getActiveEcoFeeRate(),
 ): number {
   const f = Math.max(0, num(flow));
   if (f === 0) return 0;
@@ -280,11 +301,17 @@ export function reverseInputIncome(row: SettlementRow): number {
  *
  * @returns 0~1 之间为有效；流水不完整、或没有分成基数时返回 null
  */
-export function reverseEcoFeeRate(input: ReverseInput, actualPreTaxYuan: number): number | null {
+export function reverseEcoFeeRate(
+  input: ReverseInput,
+  actualPreTaxYuan: number,
+  estimateEcoFeeRate: number = ECO_FEE_RATE,
+): number | null {
   if (!input.isFlowComplete) return null;
   const devYuan = num(input.developerProfit) / DIAMONDS_PER_YUAN;
   if (devYuan <= 0) return null;
-  const shareWithoutFee = devYuan / (1 - ECO_FEE_RATE);
+  // 预估时用的费率要一并带进来，否则「还原成未扣生态费的基数」这一步会算歪
+  const baseRate = Math.min(Math.max(num(estimateEcoFeeRate), 0), 0.99);
+  const shareWithoutFee = devYuan / (1 - baseRate);
   const fixedSubsidy = num(input.moduleSubsidy) + num(input.flowIncentive);
   const rate = 1 - (num(actualPreTaxYuan) - fixedSubsidy) / shareWithoutFee;
   if (!Number.isFinite(rate)) return null;
@@ -293,7 +320,7 @@ export function reverseEcoFeeRate(input: ReverseInput, actualPreTaxYuan: number)
 
 /** 主入口：按平台政策预估某个月的收益（钻石流水进，元出）。 */
 export function estimateProfit(input: EstimateInput): EstimateResult {
-  const ecoFeeRate = input.ecoFeeRate === undefined ? ECO_FEE_RATE : num(input.ecoFeeRate);
+  const ecoFeeRate = input.ecoFeeRate === undefined ? getActiveEcoFeeRate() : num(input.ecoFeeRate);
   const modules = (input.modules ?? []).map((m) => ({
     name: String(m.name ?? ''),
     flow: Math.max(0, num(m.flow)),

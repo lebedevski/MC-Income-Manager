@@ -13,7 +13,15 @@ import android.speech.tts.TextToSpeech;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import com.getcapacitor.JSArray;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.security.KeyStore;
+import java.util.List;
+import java.util.Map;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -269,6 +277,90 @@ public class DingNativePlugin extends Plugin {
             });
         }
         call.resolve();
+    }
+
+    /**
+     * 自己发 HTTP 请求（网易开发者接口 / 网易通行证登录接口）。
+     * 不走 CapacitorHttp：它在部分机型/版本上会丢掉手写的 Cookie 头，
+     * 导致登录成功后马上「登录态失效」。这里用 HttpURLConnection 显式收发 Cookie。
+     */
+    @PluginMethod
+    public void httpRequest(PluginCall call) {
+        String url = call.getString("url", "");
+        String method = call.getString("method", "GET");
+        String body = call.getString("body", "");
+        String cookieHeader = call.getString("cookieHeader", "");
+
+        if (url == null || url.isEmpty()) {
+            call.reject("缺少 url");
+            return;
+        }
+        boolean allowed =
+            url.startsWith("https://mc-launcher.webapp.163.com/")
+                || url.startsWith("https://dl.reg.163.com/");
+        if (!allowed) {
+            call.reject("仅允许请求网易官方接口");
+            return;
+        }
+
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setRequestMethod("POST".equalsIgnoreCase(method) ? "POST" : "GET");
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(20000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+            conn.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            );
+            if (cookieHeader != null && !cookieHeader.trim().isEmpty()) {
+                conn.setRequestProperty("Cookie", cookieHeader.trim());
+            }
+
+            if ("POST".equalsIgnoreCase(conn.getRequestMethod())) {
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json");
+                byte[] payload = (body == null ? "" : body).getBytes("UTF-8");
+                conn.setFixedLengthStreamingMode(payload.length);
+                OutputStream out = conn.getOutputStream();
+                out.write(payload);
+                out.flush();
+                out.close();
+            }
+
+            int status = conn.getResponseCode();
+            InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String responseBody = "";
+            if (stream != null) {
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                int n;
+                while ((n = stream.read(chunk)) != -1) buf.write(chunk, 0, n);
+                stream.close();
+                responseBody = buf.toString("UTF-8");
+            }
+
+            JSArray setCookies = new JSArray();
+            for (Map.Entry<String, List<String>> entry : conn.getHeaderFields().entrySet()) {
+                if (entry.getKey() != null
+                    && "Set-Cookie".equalsIgnoreCase(entry.getKey())
+                    && entry.getValue() != null) {
+                    for (String value : entry.getValue()) setCookies.put(value);
+                }
+            }
+
+            JSObject ret = new JSObject();
+            ret.put("status", status);
+            ret.put("body", responseBody);
+            ret.put("setCookies", setCookies);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "网络请求失败" : e.getMessage());
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     /* ---------------- 记住密码：AndroidKeyStore 里的 AES/GCM 密钥 ---------------- */

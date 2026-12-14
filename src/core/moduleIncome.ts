@@ -10,8 +10,8 @@
  */
 import {
   DIAMONDS_PER_YUAN,
-  ECO_FEE_RATE,
   estimateProfit,
+  getActiveEcoFeeRate,
   incomeTaxOf,
   netFromSettlement,
   reverseEcoFeeRate,
@@ -37,6 +37,8 @@ export interface ModuleIncomeInput {
   monthTotalFlow: number;
   /** 该作品在平台结算单里的真实月份数据（可选） */
   settlement?: SettlementNumbers;
+  /** 生态费率（默认取历史结算单逆推值，没有则 30%） */
+  ecoFeeRate?: number;
 }
 
 export interface ModuleIncomeEstimate {
@@ -100,11 +102,16 @@ function safeFlow(value: number): number {
 export function calcModuleIncome(input: ModuleIncomeInput): ModuleIncomeResult {
   const moduleFlow = safeFlow(input.moduleFlow);
   const monthTotalFlow = Math.max(safeFlow(input.monthTotalFlow), moduleFlow);
+  const ecoFeeRate =
+    input.ecoFeeRate !== undefined && Number.isFinite(input.ecoFeeRate)
+      ? input.ecoFeeRate
+      : getActiveEcoFeeRate();
 
   // ---- 估算：单作品 + 全月流水档位 ----
   const single = estimateProfit({
     modules: [{ name: 'module', flow: moduleFlow }],
     monthTotalFlow,
+    ecoFeeRate,
   });
 
   const faceValue = round2(moduleFlow / DIAMONDS_PER_YUAN);
@@ -115,7 +122,7 @@ export function calcModuleIncome(input: ModuleIncomeInput): ModuleIncomeResult {
 
   const estimate: ModuleIncomeEstimate = {
     faceValue,
-    ecoFee: round2((moduleFlow * ECO_FEE_RATE) / DIAMONDS_PER_YUAN),
+    ecoFee: round2((moduleFlow * ecoFeeRate) / DIAMONDS_PER_YUAN),
     shareTier: single.modules[0]?.shareTier ?? 0.5,
     subsidyPercent: single.subsidyPercent,
     developerShare: single.developerShare,
@@ -150,6 +157,7 @@ export function calcModuleIncome(input: ModuleIncomeInput): ModuleIncomeResult {
   const monthEstimate = estimateProfit({
     modules: [{ name: 'month', flow: monthTotalFlow }],
     monthTotalFlow,
+    ecoFeeRate,
   });
   const reverseRaw = reverseEcoFeeRate(
     {
@@ -159,6 +167,7 @@ export function calcModuleIncome(input: ModuleIncomeInput): ModuleIncomeResult {
       isFlowComplete: monthTotalFlow > 0,
     },
     preTax,
+    ecoFeeRate,
   );
   // 反推值落在 0~1 之外说明「结算单」和「政策预估」差了一个数量级
   // （常见原因：全站当月流水没填对），此时不要甩个 -1000% 出去，直接判为无法反推。

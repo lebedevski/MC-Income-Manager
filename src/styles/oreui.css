@@ -476,3 +476,23 @@ select option:checked {
 [data-theme] * {
   border-radius: 0 !important;
 }
+/* 底部导航固定一行：5 个入口等分，不再折行 */
+.fl-dock {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
+  max-width: 480px;
+}
+
+/* 到账提示条：app.css 里是「深底浅字」，ours 之前把背景改成了 card，
+   文字色还是 card 导致同色看不见（空白弹窗），这里把字色改回主题色 */
+.fl-toast {
+  background: var(--text);
+  color: var(--page);
+  border: 2px solid var(--ore-border);
+  box-shadow: inset 0 2px 0 var(--ore-edge-light), 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.fl-toast.error {
+  background: var(--danger);
+  color: #ffffff;
+}

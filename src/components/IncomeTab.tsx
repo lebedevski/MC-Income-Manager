@@ -17,6 +17,7 @@ interface IncomeTabProps {
   snapshots: Record<string, ModIncomeSnapshot>;
   settlement: SettlementStatus | null;
   cookie: string;
+  ecoFeeInfo: { rate: number; months: string[]; fromHistory: boolean };
   onCookieRefreshed?: (newCookie: string) => void;
 }
 
@@ -48,6 +49,7 @@ export function IncomeTab({
   snapshots,
   settlement,
   cookie,
+  ecoFeeInfo,
   onCookieRefreshed,
 }: IncomeTabProps) {
   const candidateMods = useMemo(() => {
@@ -173,7 +175,13 @@ export function IncomeTab({
       }
     : undefined;
 
-  const result = calcModuleIncome({ moduleFlow, monthTotalFlow: monthFlow, settlement: settlementNumbers });
+  const ecoFeeRate = ecoFeeInfo.rate;
+  const result = calcModuleIncome({
+    moduleFlow,
+    monthTotalFlow: monthFlow,
+    settlement: settlementNumbers,
+    ecoFeeRate,
+  });
   const compare = compareEstimateToActual(result);
 
   return (
@@ -358,7 +366,7 @@ export function IncomeTab({
             </span>
           </div>
           <div className="pref-row">
-            <span className="pref-desc">① 生态费 {formatPercent(0.3, 0)}</span>
+            <span className="pref-desc">① 生态费 {formatPercent(ecoFeeRate, 1)}</span>
             <span className="tabular">−¥{formatYuan(result.estimate.ecoFee)}</span>
           </div>
           <div className="pref-row">
@@ -453,7 +461,7 @@ export function IncomeTab({
         </div>
         <div className="pref-desc" style={{ lineHeight: 1.9 }}>
           <strong>本月（{currentMonth}）</strong>：流水 {moduleFlow.toLocaleString('zh-CN')} 钻石（面额 ¥
-          {formatYuan(diamondsToYuan(moduleFlow))}）→ 生态费 {formatPercent(0.3, 0)}（−¥
+          {formatYuan(diamondsToYuan(moduleFlow))}）→ 生态费 {formatPercent(ecoFeeRate, 1)}（−¥
           {formatYuan(result.estimate.ecoFee)}）→ 分成 {formatPercent(result.estimate.shareTier, 1)}（含返还补贴{' '}
           {formatPercent(result.estimate.subsidyPercent, 0)}）= ¥{formatYuan(result.estimate.developerShare)} → 加作品激励
           ¥{formatYuan(result.estimate.moduleSubsidy, 0)} → 扣劳务税 ¥{formatYuan(result.estimate.tax)} →

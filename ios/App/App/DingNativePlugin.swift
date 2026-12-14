@@ -17,7 +17,8 @@ public class DingNativePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerD
         CAPPluginMethod(name: "setKeepAlive", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setIdleTimerDisabled", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureEncrypt", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "secureDecrypt", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "secureDecrypt", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "httpRequest", returnType: CAPPluginReturnPromise)
     ]
 
     private let synthesizer = AVSpeechSynthesizer()
@@ -141,6 +142,50 @@ public class DingNativePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerD
         return SymmetricKey(data: keyData)
     }
 
+    /// 原生 HTTP：显式带 Cookie 并返回 Set-Cookie（Android 侧同理）
+    @objc func httpRequest(_ call: CAPPluginCall) {
+        guard let urlStr = call.getString("url"), let url = URL(string: urlStr) else {
+            call.reject("缺少 url")
+            return
+        }
+        if !(urlStr.hasPrefix("https://mc-launcher.webapp.163.com/") || urlStr.hasPrefix("https://dl.reg.163.com/")) {
+            call.reject("仅允许请求网易官方接口")
+            return
+        }
+        let method = (call.getString("method") ?? "GET").uppercased()
+        var req = URLRequest(url: url)
+        req.httpMethod = method == "POST" ? "POST" : "GET"
+        req.timeoutInterval = 20
+        req.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+        if let cookie = call.getString("cookieHeader"), !cookie.isEmpty {
+            req.setValue(cookie, forHTTPHeaderField: "Cookie")
+        }
+        if method == "POST" {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = (call.getString("body") ?? "").data(using: .utf8)
+        }
+        URLSession.shared.dataTask(with: req) { data, response, error in
+            if let error = error {
+                call.reject(error.localizedDescription)
+                return
+            }
+            let http = response as? HTTPURLResponse
+            var cookies: [String] = []
+            if let headers = http?.allHeaderFields {
+                for (k, v) in headers {
+                    if let key = k as? String, key.lowercased() == "set-cookie", let val = v as? String {
+                        cookies.append(val)
+                    }
+                }
+            }
+            call.resolve([
+                "status": http?.statusCode ?? 0,
+                "body": String(data: data ?? Data(), encoding: .utf8) ?? "",
+                "setCookies": cookies
+            ])
+        }.resume()
+    }
     @objc func secureEncrypt(_ call: CAPPluginCall) {
         guard let key = secureKey(),
               let plain = call.getString("plain"),

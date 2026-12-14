@@ -18,6 +18,8 @@ import type {
   ModItem,
 } from './types';
 import { announceRevenue, announceSettlementOpen, prefetchAlipayVoice } from './core/audioAndSpeech';
+import { deriveEcoFeeRate } from './core/ecoFee';
+import { ECO_FEE_RATE, setActiveEcoFeeRate } from './core/profit';
 import { clearAllPasswords, clearPassword, loadPassword, savePassword } from './core/secureStore';
 import {
   loginWithPassword,
@@ -62,6 +64,7 @@ import {
 } from './core/settlement';
 import {
   clearAccountSessionStorage,
+  loadEcoFeeInfo,
   loadHistory,
   loadRememberedEmail,
   loadSavedCookie,
@@ -70,6 +73,7 @@ import {
   loadSelectedModIds,
   loadSettlementNoticeKey,
   loadSettings,
+  saveEcoFeeInfo,
   saveHistory,
   saveMods,
   saveProfile,
@@ -135,6 +139,17 @@ export function App() {
   const [settlementChecking, setSettlementChecking] = useState(false);
   const [settlementError, setSettlementError] = useState<string | null>(null);
   const settlementCheckingRef = useRef(false);
+
+  // 生态费率：有历史结算单（2026-01 起）就从里面逆推，否则用 30% 基准
+  const [ecoFeeInfo, setEcoFeeInfo] = useState<{
+    rate: number;
+    months: string[];
+    fromHistory: boolean;
+  }>(() => {
+    const saved = loadEcoFeeInfo();
+    setActiveEcoFeeRate(saved?.fromHistory ? saved.rate : null);
+    return saved ?? { rate: ECO_FEE_RATE, months: [], fromHistory: false };
+  });
 
   const baselineRef = useRef<MonitorBaselineState>(createEmptyMonitorState());
   const nextPollAtRef = useRef<number | null>(null);
@@ -411,6 +426,10 @@ export function App() {
     setTodayTotalDiamonds(0);
     setLastIntervalDiamonds(0);
     setLastPollAt(null);
+    setSettlement(null);
+    setEcoFeeInfo({ rate: ECO_FEE_RATE, months: [], fromHistory: false });
+    setActiveEcoFeeRate(null);
+    saveEcoFeeInfo(null);
     clearProfitFlowSnapshot();
     baselineRef.current = createEmptyMonitorState();
     platformUpdateKeepAlive(false, '', '');
@@ -713,11 +732,23 @@ export function App() {
         setSettlement(status);
         setSettlementError(null);
 
+        // 有历史结算单就用它逆推真实生态费率（2026-01 起），后续预估都按这个费率
+        const derived = deriveEcoFeeRate(rows);
+        const nextEco = {
+          rate: derived.rate,
+          months: derived.months,
+          fromHistory: derived.fromHistory,
+        };
+        setActiveEcoFeeRate(derived.fromHistory ? derived.rate : null);
+        setEcoFeeInfo(nextEco);
+        saveEcoFeeInfo(nextEco);
+
         const key = settlementNoticeKey(status);
         if (status.available) {
           const summary = `${status.months.join('、')} 可结算 ¥${status.totalAvailable.toFixed(2)}`;
           const notified = loadSettlementNoticeKey();
-          if (key && notified !== key) {
+          // 只有开了「结算监听」才弹提醒/响铃；平时静默拉一次只是为了算生态费率
+          if (settingsRef.current.settlementWatch && key && notified !== key) {
             saveSettlementNoticeKey(key);
             showToast(`结算已开放！${summary}`);
             void announceSettlementOpen(settingsRef.current);
@@ -756,6 +787,12 @@ export function App() {
     const timer = window.setInterval(() => void checkSettlement(false), minutes * 60_000);
     return () => window.clearInterval(timer);
   }, [settings.settlementWatch, cookie, profile, checkSettlement]);
+
+  // 登录后静默拉一次结算单：用来逆推历史生态费率（不弹提醒、不响铃）
+  useEffect(() => {
+    if (!cookie || !profile || profile.isDemo) return;
+    void checkSettlement(false);
+  }, [cookie, profile, checkSettlement]);
 
   const handleOpenSettlementPage = useCallback(() => {
     void platformOpenExternal(SETTLEMENT_PAGE_URL);
@@ -974,6 +1011,7 @@ export function App() {
                 snapshots={snapshots}
                 settlement={settlement}
                 cookie={cookie}
+                ecoFeeInfo={ecoFeeInfo}
                 onCookieRefreshed={handleCookieRefreshed}
               />
             )}
@@ -995,6 +1033,7 @@ export function App() {
                 settlement={settlement}
                 settlementChecking={settlementChecking}
                 settlementError={settlementError}
+                ecoFeeInfo={ecoFeeInfo}
                 onChangeSettings={updateSettings}
                 onTestBroadcast={handleTestBroadcast}
                 onCheckSettlement={() => void checkSettlement(true)}

@@ -34,7 +34,6 @@ import {
   getProfitFlowSnapshot,
   netRatePercent,
 } from '../core/calc';
-import { ECO_FEE_RATE } from '../core/profit';
 import { getRuntimeLabel, platformOpenExternal } from '../core/platform';
 import {
   describeSettlementStatus,
@@ -49,6 +48,7 @@ interface SettingsTabProps {
   settlement: SettlementStatus | null;
   settlementChecking: boolean;
   settlementError: string | null;
+  ecoFeeInfo: { rate: number; months: string[]; fromHistory: boolean };
   onChangeSettings: (patch: Partial<BroadcastSettings>) => void;
   onTestBroadcast: (sampleDiamonds: number) => void;
   onCheckSettlement: () => void;
@@ -90,6 +90,7 @@ export function SettingsTab({
   settlement,
   settlementChecking,
   settlementError,
+  ecoFeeInfo,
   onChangeSettings,
   onTestBroadcast,
   onCheckSettlement,
@@ -172,7 +173,7 @@ export function SettingsTab({
               <div>
                 <div className="pref-title">人民币折算方式</div>
                 <div className="pref-desc">
-                  平台政策：生态费 30% → 分成 50/52.5/55% → 返还补贴 → 劳务报酬税
+                  平台政策：生态费 {Math.round(ecoFeeInfo.rate * 1000) / 10}% → 分成 50/52.5/55% → 返还补贴 → 劳务报酬税
                 </div>
               </div>
               <div className="mode-pills">
@@ -261,7 +262,7 @@ export function SettingsTab({
             ) : (
               <div className="pref-desc" style={{ lineHeight: 1.75 }}>
                 综合到手率 <strong>{netRatePercent(netRate).toFixed(2)}%</strong>
-                ：生态费 {Math.round(ECO_FEE_RATE * 100)}% · 返还补贴{' '}
+                ：生态费 {(ecoFeeInfo.rate * 100).toFixed(1)}% · 返还补贴{' '}
                 {Math.round(netRate.subsidyPercent * 100)}% · 劳务税{' '}
                 {(netRate.developerShareYuan > 0
                   ? (netRate.taxYuan / netRate.developerShareYuan) * 100

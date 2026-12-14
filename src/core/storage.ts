@@ -15,6 +15,7 @@ const KEYS = {
   history: 'dsy_history_v1',
   settlementNotice: 'dsy_settlement_notice_v1',
   rememberedEmail: 'dsy_remembered_email_v1',
+  ecoFee: 'dsy_eco_fee_v1',
 } as const;
 
 const MAX_HISTORY_RECORDS = 120;
@@ -147,6 +148,40 @@ export function saveRememberedEmail(email: string): void {
   try {
     if (!email) localStorage.removeItem(KEYS.rememberedEmail);
     else localStorage.setItem(KEYS.rememberedEmail, email);
+  } catch {
+    // ignore
+  }
+}
+
+/** 从历史结算单逆推出来的生态费率（没有就是 null，回退 30%） */
+export function loadEcoFeeInfo(): {
+  rate: number;
+  months: string[];
+  fromHistory: boolean;
+} | null {
+  try {
+    const raw = localStorage.getItem(KEYS.ecoFee);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { rate?: number; months?: string[]; fromHistory?: boolean };
+    if (typeof parsed.rate !== 'number' || !Number.isFinite(parsed.rate)) return null;
+    return {
+      rate: parsed.rate,
+      months: Array.isArray(parsed.months) ? parsed.months.map(String) : [],
+      fromHistory: Boolean(parsed.fromHistory),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveEcoFeeInfo(info: {
+  rate: number;
+  months: string[];
+  fromHistory: boolean;
+} | null): void {
+  try {
+    if (!info) localStorage.removeItem(KEYS.ecoFee);
+    else localStorage.setItem(KEYS.ecoFee, JSON.stringify(info));
   } catch {
     // ignore
   }

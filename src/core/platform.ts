@@ -7,6 +7,14 @@ export interface DingNativePlugin {
   openNeteaseLogin(): Promise<{ cookie: string }>;
   setKeepAlive(options: { enabled: boolean; title: string; text: string }): Promise<void>;
   setIdleTimerDisabled(options: { disabled: boolean }): Promise<void>;
+  /** 原生 HTTP（Android 用 HttpURLConnection / iOS 用 URLSession），显式带 Cookie 并回传 Set-Cookie */
+  httpRequest(options: {
+    url: string;
+    method: 'GET' | 'POST';
+    body?: string;
+    cookieHeader?: string;
+  }): Promise<{ status: number; body: string; setCookies: string[] }>;
+
   /** 用 AndroidKeyStore / Keychain 里的密钥做 AES-GCM 加密，返回 base64 密文 */
   secureEncrypt(options: { plain: string }): Promise<{ data: string }>;
   secureDecrypt(options: { cipher: string }): Promise<{ data: string }>;
@@ -83,7 +91,17 @@ export async function platformLoginPost(
     return { status: res.status, body: res.body, setCookies: res.setCookies ?? [] };
   }
 
-  if (runtime === 'capacitor-android' || runtime === 'capacitor-ios') {
+  if (runtime === 'capacitor-android') {
+    const res = await DingNative.httpRequest({
+      url,
+      method: 'POST',
+      body,
+      cookieHeader: cookieHeader ?? '',
+    });
+    return { status: res.status, body: res.body, setCookies: res.setCookies ?? [] };
+  }
+
+  if (runtime === 'capacitor-ios') {
     const res = await CapacitorHttp.post({
       url,
       headers: {
@@ -92,7 +110,7 @@ export async function platformLoginPost(
         Referer: 'https://mcdev.webapp.163.com/',
         Origin: 'https://mcdev.webapp.163.com',
         'User-Agent':
-          'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
         ...(cookieHeader ? { Cookie: cookieHeader } : {}),
       },
       data: body,
@@ -229,7 +247,20 @@ export async function platformHttpGet(
     });
   }
 
-  if (runtime === 'capacitor-android' || runtime === 'capacitor-ios') {
+  if (runtime === 'capacitor-android') {
+    const res = await DingNative.httpRequest({
+      url: fullUrl,
+      method: 'GET',
+      cookieHeader: `NTES_SESS=${cookieValue}`,
+    });
+    return {
+      status: res.status,
+      body: res.body,
+      refreshedCookie: extractNtesSessFromSetCookie(res.setCookies),
+    };
+  }
+
+  if (runtime === 'capacitor-ios') {
     const res = await CapacitorHttp.get({
       url: fullUrl,
       headers: {
