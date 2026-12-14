@@ -3,8 +3,6 @@ name: Build iOS IPA (unsigned)
 # 只编 iOS 的无签名 IPA：点 Actions 页面上的 "Run workflow" 即可，约 5 分钟
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
 
 permissions:
   contents: write
@@ -68,15 +66,3 @@ jobs:
           name: mccash-ios-unsigned
           path: ios/App/mccash-ios-unsigned.ipa
           if-no-files-found: error
-
-      - name: 打 tag 时附到 Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" ios/App/mccash-ios-unsigned.ipa --clobber
-          else
-            gh release create "$TAG" ios/App/mccash-ios-unsigned.ipa --title "mccash $TAG" --notes-file RELEASE_NOTES.md
-          fi
