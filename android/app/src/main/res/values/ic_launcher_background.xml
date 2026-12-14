@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与图标底色一致（取样 #49A926），自适应图标的背景层才不会和前景方块出现断层 -->
+    <color name="ic_launcher_background">#49A926</color>
+</resources>

@@ -1,0 +1,345 @@
+package io.github.lebedevski.mccash;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.media.AudioAttributes;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.speech.tts.TextToSpeech;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import android.speech.tts.UtteranceProgressListener;
+import android.view.WindowManager;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.Locale;
+import java.util.UUID;
+
+@CapacitorPlugin(name = "DingNative")
+public class DingNativePlugin extends Plugin {
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
+
+    /** 后台保活：定时把 JS 拉醒一次（WebView 在后台会把 setTimeout 节流 / 暂停） */
+    private Handler keepAliveHandler;
+    private Runnable keepAliveTicker;
+    private PowerManager.WakeLock keepAliveWakeLock;
+    private boolean keepAliveWanted = false;
+    private static final long KEEP_ALIVE_TICK_MS = 10_000L;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 9001;
+
+    @Override
+    public void load() {
+        super.load();
+        initTts();
+    }
+
+    private synchronized void initTts() {
+        if (tts != null) return;
+        Context ctx = getContext();
+        if (ctx == null) return;
+        tts = new TextToSpeech(ctx.getApplicationContext(), status -> {
+            if (status == TextToSpeech.SUCCESS && tts != null) {
+                int res = tts.setLanguage(Locale.SIMPLIFIED_CHINESE);
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(Locale.CHINESE);
+                }
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+                tts.setAudioAttributes(attrs);
+                ttsReady = true;
+            }
+        });
+    }
+
+    @PluginMethod
+    public void speak(PluginCall call) {
+        String text = call.getString("text", "");
+        float rate = call.getFloat("rate", 1.05f);
+        float volume = call.getFloat("volume", 1.0f);
+
+        if (text == null || text.trim().isEmpty()) {
+            call.resolve();
+            return;
+        }
+
+        if (tts == null) {
+            initTts();
+        }
+        if (tts == null || !ttsReady) {
+            call.reject("Android TextToSpeech 尚未初始化完成");
+            return;
+        }
+
+        String utteranceId = "dsy-" + UUID.randomUUID();
+        tts.setSpeechRate(Math.max(0.5f, Math.min(2.0f, rate)));
+
+        Bundle params = new Bundle();
+        params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, Math.max(0.1f, Math.min(1.0f, volume)));
+
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override
+            public void onStart(String id) {}
+
+            @Override
+            public void onDone(String id) {
+                if (utteranceId.equals(id)) {
+                    call.resolve();
+                }
+            }
+
+            @Override
+            public void onError(String id) {
+                if (utteranceId.equals(id)) {
+                    call.reject("语音播报失败");
+                }
+            }
+        });
+
+        int queued = tts.speak(text, TextToSpeech.QUEUE_ADD, params, utteranceId);
+        if (queued != TextToSpeech.SUCCESS) {
+            call.reject("Android TTS 队列添加失败");
+        }
+    }
+
+    @PluginMethod
+    public void stopSpeaking(PluginCall call) {
+        if (tts != null) {
+            tts.stop();
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openNeteaseLogin(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Activity 不可用");
+            return;
+        }
+        Intent intent = new Intent(activity, NeteaseLoginActivity.class);
+        startActivityForResult(call, intent, "handleLoginResult");
+    }
+
+    @ActivityCallback
+    private void handleLoginResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+            String cookie = result.getData().getStringExtra(NeteaseLoginActivity.EXTRA_COOKIE);
+            if (cookie != null && !cookie.isEmpty()) {
+                JSObject ret = new JSObject();
+                ret.put("cookie", cookie);
+                call.resolve(ret);
+                return;
+            }
+        }
+        call.reject("已取消登录");
+    }
+
+    @PluginMethod
+    public void setKeepAlive(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        String title = call.getString("title", "开发者收益平台正在监听模组收益");
+        String text = call.getString("text", "定时统计与语音播报运行中");
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.resolve();
+            return;
+        }
+
+        Intent serviceIntent = new Intent(ctx, MonitorKeepAliveService.class);
+        serviceIntent.putExtra(MonitorKeepAliveService.EXTRA_TITLE, title);
+        serviceIntent.putExtra(MonitorKeepAliveService.EXTRA_TEXT, text);
+
+        try {
+            if (enabled) {
+                keepAliveWanted = true;
+                requestNotificationPermissionIfNeeded();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ctx.startForegroundService(serviceIntent);
+                } else {
+                    ctx.startService(serviceIntent);
+                }
+                ensureWakeLock(ctx);
+                startKeepAliveTicker();
+            } else {
+                keepAliveWanted = false;
+                stopKeepAliveTicker();
+                releaseWakeLock();
+                ctx.stopService(serviceIntent);
+            }
+        } catch (Exception ignored) {
+            // Do not crash if background restriction blocks starting service
+        }
+        call.resolve();
+    }
+
+    /** Android 13+ 需要运行时通知权限，否则前台服务通知不显示，很多 ROM 会顺手把服务清掉 */
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        Activity activity = getActivity();
+        if (activity == null) return;
+        if (activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        activity.runOnUiThread(() -> activity.requestPermissions(
+                new String[] { "android.permission.POST_NOTIFICATIONS" },
+                NOTIFICATION_PERMISSION_REQUEST));
+    }
+
+    private void ensureWakeLock(Context ctx) {
+        if (keepAliveWakeLock != null && keepAliveWakeLock.isHeld()) return;
+        PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+        if (pm == null) return;
+        keepAliveWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mccash:monitor");
+        keepAliveWakeLock.setReferenceCounted(false);
+        keepAliveWakeLock.acquire();
+    }
+
+    private void releaseWakeLock() {
+        if (keepAliveWakeLock != null && keepAliveWakeLock.isHeld()) {
+            keepAliveWakeLock.release();
+        }
+        keepAliveWakeLock = null;
+    }
+
+    /**
+     * WebView 切到后台后 JS 定时器会被节流甚至挂起，光有前台服务还不够。
+     * 这里由原生每 10 秒 evaluateJavascript 一次，把 JS 的轮询 tick 拉起来。
+     */
+    private void startKeepAliveTicker() {
+        if (keepAliveHandler == null) {
+            keepAliveHandler = new Handler(Looper.getMainLooper());
+        }
+        if (keepAliveTicker != null) return;
+        keepAliveTicker = new Runnable() {
+            @Override
+            public void run() {
+                if (!keepAliveWanted) return;
+                try {
+                    if (getBridge() != null && getBridge().getWebView() != null) {
+                        getBridge().getWebView().evaluateJavascript(
+                                "(function(){if(window.__mccashKeepAliveTick){try{window.__mccashKeepAliveTick();}catch(e){}}})()",
+                                null);
+                    }
+                } catch (Exception ignored) {
+                }
+                keepAliveHandler.postDelayed(this, KEEP_ALIVE_TICK_MS);
+            }
+        };
+        keepAliveHandler.postDelayed(keepAliveTicker, KEEP_ALIVE_TICK_MS);
+    }
+
+    private void stopKeepAliveTicker() {
+        if (keepAliveHandler != null && keepAliveTicker != null) {
+            keepAliveHandler.removeCallbacks(keepAliveTicker);
+        }
+        keepAliveTicker = null;
+    }
+
+    @PluginMethod
+    public void setIdleTimerDisabled(PluginCall call) {
+        boolean disabled = Boolean.TRUE.equals(call.getBoolean("disabled", false));
+        Activity activity = getActivity();
+        if (activity != null) {
+            activity.runOnUiThread(() -> {
+                if (disabled) {
+                    activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            });
+        }
+        call.resolve();
+    }
+
+    /* ---------------- 记住密码：AndroidKeyStore 里的 AES/GCM 密钥 ---------------- */
+
+    private static final String KEYSTORE = "AndroidKeyStore";
+    private static final String KEY_ALIAS = "mccash_secure_store";
+
+    private SecretKey secureKey() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance(KEYSTORE);
+        keyStore.load(null);
+        java.security.Key existing = keyStore.getKey(KEY_ALIAS, null);
+        if (existing instanceof SecretKey) {
+            return (SecretKey) existing;
+        }
+        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
+        generator.init(new KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build());
+        return generator.generateKey();
+    }
+
+    @PluginMethod
+    public void secureEncrypt(PluginCall call) {
+        String plain = call.getString("plain", "");
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, secureKey());
+            byte[] iv = cipher.getIV();
+            byte[] encrypted = cipher.doFinal(plain.getBytes("UTF-8"));
+            byte[] combined = new byte[iv.length + encrypted.length];
+            System.arraycopy(iv, 0, combined, 0, iv.length);
+            System.arraycopy(encrypted, 0, combined, iv.length, encrypted.length);
+            JSObject ret = new JSObject();
+            ret.put("data", Base64.encodeToString(combined, Base64.NO_WRAP));
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "加密失败" : e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void secureDecrypt(PluginCall call) {
+        String cipherText = call.getString("cipher", "");
+        try {
+            byte[] combined = Base64.decode(cipherText, Base64.NO_WRAP);
+            byte[] iv = new byte[12];
+            byte[] encrypted = new byte[combined.length - 12];
+            System.arraycopy(combined, 0, iv, 0, 12);
+            System.arraycopy(combined, 12, encrypted, 0, encrypted.length);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, secureKey(), new GCMParameterSpec(128, iv));
+            byte[] plain = cipher.doFinal(encrypted);
+            JSObject ret = new JSObject();
+            ret.put("data", new String(plain, "UTF-8"));
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "解密失败" : e.getMessage());
+        }
+    }
+    @Override
+    protected void handleOnDestroy() {
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+            tts = null;
+            ttsReady = false;
+        }
+        super.handleOnDestroy();
+    }
+}

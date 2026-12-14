@@ -1,0 +1,478 @@
+/* =============================================================================
+ * OreUI 皮肤（Minecraft 基岩版官方 UI 风格）
+ *
+ * 配色/控件比例取自游戏自带资源包：
+ *   vanilla/textures/ui/button_borderless_dark.png   底色 #3A3A3A、边框 #212121、左上高光 #4E4E4E
+ *   button_borderless_darkhover.png                 悬停 #218306、边框 #17CD07、角落 #52A055
+ *   button_borderless_darkpressed.png               按下 #007305、边框 #005804
+ *   button_borderless_light.png                     浅色底 #C6C6C6、边框 #656465
+ *   background_with_border.png                      面板 #434343、边框 #000000
+ *   dropdown_background.png                         下拉 #757575、边框 #000000
+ *   toggle_on/off.png                               开关 30x16、深色 #404040、浅色 #C6C6C6
+ *   checkbox_space.png                              复选 #585858、边框 #000000
+ *
+ * 本文件在 app.css 之后加载，只做「皮肤」覆盖：布局/组件结构沿用原样式。
+ * ========================================================================== */
+
+[data-theme='dark'] {
+  --page: #121213;
+  --sidebar: #1c1c1d;
+  --card: #2b2b2c;
+  --tone: #3a3a3c;
+  --tone2: #4a4a4d;
+  --track: #4a4a4d;
+  --divider: #0d0d0e;
+  --text: #f2f2f2;
+  --text-2: #b3b3b3;
+  --text-3: #808080;
+  --ok: #74c04f;
+  --ok-bg: #16300c;
+  --ok-text: #9ade6d;
+  --warn: #ffd83d;
+  --warn-bg: #3a2c00;
+  --warn-text: #ffd83d;
+  --danger: #ee6a6a;
+  --danger-bg: #3d1414;
+  --switch-off: #4a4a4d;
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -2px 0 rgba(0, 0, 0, 0.35);
+  --shadow-dock: 0 2px 0 rgba(0, 0, 0, 0.55);
+  --dock-bg: #2b2b2c;
+  --dock-border: #0a0a0b;
+  --sidebar-active: #3a3a3c;
+  --hero-blob: #2b2b2c;
+  --r-card: 0px;
+  --r-block: 0px;
+  --r-pill: 0px;
+  --ore-border: #0a0a0b;
+  --ore-edge-dark: rgba(0, 0, 0, 0.45);
+  --ore-edge-light: rgba(255, 255, 255, 0.16);
+  --ore-field: #171718;
+  --ore-field-border: #575759;
+  --ore-hover: #218306;
+  --ore-hover-border: #17cd07;
+  --ore-press: #007305;
+  --ore-press-border: #005804;
+}
+
+[data-theme='light'] {
+  --page: #c6c6c6;
+  --sidebar: #b8b8b8;
+  --card: #d9d9d9;
+  --tone: #c6c6c6;
+  --tone2: #b4b4b4;
+  --track: #a9a9a9;
+  --divider: rgba(0, 0, 0, 0.16);
+  --text: #171717;
+  --text-2: #3b3b3b;
+  --text-3: #575757;
+  --ok: #2f7d1e;
+  --ok-bg: #cbe6bf;
+  --ok-text: #1f5a12;
+  --warn: #8a6500;
+  --warn-bg: #f0e3b8;
+  --warn-text: #6b4e00;
+  --danger: #b12a2a;
+  --danger-bg: #efc9c9;
+  --switch-off: #a0a0a0;
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+  --shadow-dock: 0 2px 0 rgba(0, 0, 0, 0.35);
+  --dock-bg: #d9d9d9;
+  --dock-border: #3a3a3a;
+  --sidebar-active: #c6c6c6;
+  --hero-blob: #d9d9d9;
+  --r-card: 0px;
+  --r-block: 0px;
+  --r-pill: 0px;
+  --ore-border: #3a3a3a;
+  --ore-edge-dark: rgba(0, 0, 0, 0.25);
+  --ore-edge-light: rgba(255, 255, 255, 0.6);
+  --ore-field: #c6c6c6;
+  --ore-field-border: #6b6b6b;
+  --ore-hover: #218306;
+  --ore-hover-border: #17cd07;
+  --ore-press: #007305;
+  --ore-press-border: #005804;
+}
+
+/* OreUI 的主色就是那抹草绿（主题色选择已移除，固定官方配色） */
+[data-theme='dark'] {
+  --primary: #498f2c;
+  --primary-soft: rgba(73, 143, 44, 0.22);
+  --primary-glow: rgba(0, 0, 0, 0.35);
+  --on-primary: #ffffff;
+}
+[data-theme='light'] {
+  --primary: #3c8527;
+  --primary-soft: rgba(60, 133, 39, 0.18);
+  --primary-glow: rgba(0, 0, 0, 0.25);
+  --on-primary: #ffffff;
+}
+
+/* 侧边栏底部开发者名称上方的 Minecraft 登录提示动画 */
+.fl-sidebar-gif {
+  display: block;
+  width: 100%;
+  max-width: 220px;
+  height: auto;
+  margin: 0 0 8px;
+  /* 原图背景是不透明的 #313234，已处理成透明通道，这里不要再加底色/描边 */
+  background: transparent;
+  border: none;
+}
+
+.fl-account-chip {
+  flex-wrap: nowrap;
+}
+
+/* ---------- 基础布局 ---------- */
+.fl-shell {
+  background: var(--page);
+}
+
+.fl-sidebar {
+  background: var(--sidebar);
+  border-right: 1px solid var(--ore-border);
+}
+
+.fl-content {
+  gap: 12px;
+}
+
+.fl-page-header {
+  border-bottom: 1px solid var(--divider);
+  background: var(--sidebar);
+}
+
+.fl-page-title {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- 面板 / 卡片：实心色块 + 描边 + 顶部高光 + 底部暗边 ---------- */
+.fl-card,
+.login-shell,
+.login-note,
+.clean-row,
+.fl-toast,
+.pref-card,
+.quad-card {
+  background: var(--card);
+  border: 2px solid var(--ore-border);
+  border-radius: 0;
+  box-shadow: inset 0 2px 0 var(--ore-edge-light), inset 0 -2px 0 var(--ore-edge-dark);
+}
+
+.fl-card {
+  padding: 16px 18px;
+}
+
+.login-shell {
+  border-width: 2px;
+}
+
+.fl-card-head {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.fl-card-label {
+  color: var(--text);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- 按钮：OreUI 的灰砖按钮，悬停时变绿 ---------- */
+.fl-btn,
+.mode-pill-btn,
+.pill-tab,
+.fl-chip,
+.fl-icon-btn,
+.win-ctrl-btn,
+.fl-dock-btn {
+  border: 2px solid var(--ore-border);
+  border-radius: 0;
+  background: var(--tone);
+  color: var(--text);
+  box-shadow: inset 0 2px 0 var(--ore-edge-light), inset 0 -2px 0 var(--ore-edge-dark);
+  transition: background-color 0.08s linear, border-color 0.08s linear, box-shadow 0.08s linear;
+}
+
+.fl-btn:hover:not(:disabled),
+.mode-pill-btn:hover:not(.active),
+.pill-tab:hover:not(.active),
+.fl-chip:hover:not(.active),
+.fl-icon-btn:hover,
+.fl-dock-btn:hover {
+  background: var(--ore-hover);
+  border-color: var(--ore-hover-border);
+  color: #ffffff;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28), inset 0 -2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.fl-btn:active:not(:disabled),
+.mode-pill-btn:active,
+.pill-tab:active,
+.fl-chip:active {
+  background: var(--ore-press);
+  border-color: var(--ore-press-border);
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.35);
+  transform: none;
+}
+
+.fl-btn.primary,
+.mode-pill-btn.active,
+.pill-tab.active,
+.fl-chip.active {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: var(--ore-border);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), inset 0 -2px 0 rgba(0, 0, 0, 0.32);
+}
+
+.fl-btn.primary:hover:not(:disabled),
+.mode-pill-btn.active:hover,
+.pill-tab.active:hover {
+  background: var(--ore-hover);
+  border-color: var(--ore-hover-border);
+}
+
+.fl-btn.danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: var(--ore-border);
+}
+
+/* 模式切换条本身也是 OreUI 的分段控件 */
+.mode-pills,
+.pill-tabs,
+.segmented-bar {
+  background: var(--ore-field);
+  border: 2px solid var(--ore-border);
+  border-radius: 0;
+  padding: 3px;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.mode-pill-btn {
+  border-color: transparent;
+  box-shadow: none;
+  background: transparent;
+  border-radius: 0;
+}
+
+.mode-pill-btn.active {
+  border-color: var(--ore-border);
+}
+
+/* ---------- 输入框 / 下拉框：深色槽 + 浅色内描边 ---------- */
+.fl-input,
+.fl-num-input,
+select,
+textarea,
+.search-pill {
+  background: var(--ore-field);
+  border: 2px solid var(--ore-field-border);
+  border-radius: 0;
+  color: var(--text);
+  caret-color: var(--text);
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+
+.fl-input:focus,
+.fl-num-input:focus,
+select:focus,
+textarea:focus {
+  border-color: #ffffff;
+  outline: none;
+}
+
+/* 关键修复：暗色模式下 select 里的文字继承系统默认色（黑字），这里强制用主题文字色 */
+select,
+select option {
+  color: var(--text);
+  background-color: var(--card);
+}
+
+select option:checked {
+  colors: #ffffff;
+  background: var(--primary);
+}
+
+.fl-input::placeholder,
+.fl-num-input::placeholder {
+  color: var(--text-3);
+}
+
+/* ---------- 开关：OreUI 的 30x16 小开关 ---------- */
+.fl-switch {
+  width: 46px;
+  height: 24px;
+  border-radius: 0;
+  border: 2px solid var(--ore-border);
+  background: var(--switch-off);
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+
+.fl-switch.on {
+  background: var(--primary);
+}
+
+.fl-switch::after {
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 0;
+  background: #f4f4f4;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+}
+
+.fl-switch.on::after {
+  transform: translateX(22px);
+}
+
+/* ---------- 标签 / 徽标 ---------- */
+.soft-pill,
+.live-badge,
+.fl-chip:not(button) {
+  border: 1px solid var(--ore-border);
+  border-radius: 0;
+  background: var(--tone);
+  color: var(--text-2);
+  box-shadow: inset 0 1px 0 var(--ore-edge-light);
+}
+
+.soft-pill.primary {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.soft-pill.ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.soft-pill.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+/* ---------- 登录页 ---------- */
+.login-page {
+  background: var(--page);
+}
+
+.login-heading {
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+
+.login-field {
+  background: var(--ore-field);
+  border: 2px solid var(--ore-field-border);
+  border-radius: 0;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+
+.login-field:focus-within {
+  border-color: #ffffff;
+  box-shadow: none;
+}
+
+.login-field input {
+  color: var(--text);
+}
+
+.login-note {
+  padding: 12px 14px;
+  border-radius: 0;
+  color: var(--text-2);
+}
+
+.login-divider::before,
+.login-divider::after {
+  background: var(--divider);
+}
+
+/* ---------- 侧边栏 / 底部导航 ---------- */
+.fl-sidebar-name {
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.fl-dock {
+  background: var(--dock-bg);
+  border: 2px solid var(--ore-border);
+  border-radius: 0;
+  box-shadow: inset 0 2px 0 var(--ore-edge-light), inset 0 -2px 0 var(--ore-edge-dark);
+}
+
+/* ---------- 滑动条 ---------- */
+.fl-range {
+  accent-color: var(--primary);
+}
+
+.fl-range::-webkit-slider-runnable-track {
+  height: 6px;
+  background: var(--ore-field);
+  border: 1px solid var(--ore-field-border);
+  border-radius: 0;
+}
+
+.fl-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid var(--ore-border);
+  border-radius: 0;
+  background: var(--primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* ---------- 滚动条 ---------- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--ore-field);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--tone2);
+  border: 1px solid var(--ore-border);
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--primary);
+}
+
+/* ---------- 其他小件 ---------- */
+.fl-divider,
+.fl-sep {
+  background: var(--divider);
+}
+
+.pref-desc {
+  color: var(--text-2);
+}
+
+.tabular,
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 去掉 FlClash 风格的柔和大圆角/毛玻璃，统一成 OreUI 的硬朗方块 */
+[data-theme] * {
+  backdrop-filter: none;
+}
+
+/* OreUI 没有圆角：把 app.css 里遗留的圆角（大圆角、胶囊、圆形）全部压平成直角 */
+[data-theme],
+[data-theme] * {
+  border-radius: 0 !important;
+}

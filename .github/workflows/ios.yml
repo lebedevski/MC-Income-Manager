@@ -1,0 +1,82 @@
+name: Build iOS IPA (unsigned)
+
+# 只编 iOS 的无签名 IPA：点 Actions 页面上的 "Run workflow" 即可，约 5 分钟
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 打印工具链版本
+        run: |
+          xcodebuild -version
+          xcode-select -p
+          pod --version
+          node -v
+
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+
+      - name: 安装 CocoaPods 依赖
+        working-directory: ios/App
+        run: pod install --repo-update
+
+      - name: 编译 App（不签名）
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: 打包无签名 IPA
+        working-directory: ios/App
+        run: |
+          rm -rf Payload mccash-ios-unsigned.ipa
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/App.app
+          /usr/bin/zip -qry mccash-ios-unsigned.ipa Payload
+          ls -lh mccash-ios-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mccash-ios-unsigned
+          path: ios/App/mccash-ios-unsigned.ipa
+          if-no-files-found: error
+
+      - name: 打 tag 时附到 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ios/App/mccash-ios-unsigned.ipa --clobber
+          else
+            gh release create "$TAG" ios/App/mccash-ios-unsigned.ipa --title "mccash $TAG" --notes-file RELEASE_NOTES.md
+          fi

@@ -1,0 +1,1662 @@
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC',
+    'Microsoft YaHei UI', 'Segoe UI', system-ui, sans-serif;
+  --r-card: 26px;
+  --r-block: 18px;
+  --r-pill: 14px;
+  --r-full: 999px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ===========================
+   Light Theme (FlClash Apple x Material You)
+   =========================== */
+[data-theme='light'] {
+  --page: #f2f4f7;
+  --sidebar: #e8ebf0;
+  --card: #ffffff;
+  --tone: #f4f5f8;
+  --tone2: #e9edf3;
+  --track: #e2e6ed;
+  --divider: rgba(15, 23, 42, 0.06);
+  --text: #14171f;
+  --text-2: #646c7a;
+  --text-3: #959daa;
+  --ok: #22c55e;
+  --ok-bg: #dcfce7;
+  --ok-text: #15803d;
+  --warn: #f59e0b;
+  --warn-bg: #fef3c7;
+  --warn-text: #b45309;
+  --danger: #ef4444;
+  --danger-bg: #fee2e2;
+  --shadow-card: 0 0.5px 1px rgba(0, 0, 0, 0.05), 0 2px 6px rgba(0, 0, 0, 0.04),
+    0 12px 32px -6px rgba(0, 0, 0, 0.08);
+  --shadow-dock: 0 4px 14px rgba(0, 0, 0, 0.08), 0 14px 36px -8px rgba(0, 0, 0, 0.14);
+  --dock-bg: rgba(255, 255, 255, 0.84);
+  --dock-border: rgba(255, 255, 255, 0.8);
+  --hero-blob: color-mix(in srgb, var(--primary) 13%, #ffffff);
+  --sidebar-active: rgba(255, 255, 255, 0.78);
+  --switch-off: #cfd5df;
+}
+
+/* ===========================
+   Dark Theme (FlClash Warm Espresso OLED)
+   =========================== */
+[data-theme='dark'] {
+  --page: #131110;
+  --sidebar: #1b1816;
+  --card: #211d1a;
+  --tone: #2b2622;
+  --tone2: #36302b;
+  --track: #3e3731;
+  --divider: rgba(255, 245, 235, 0.07);
+  --text: #f7f3ee;
+  --text-2: #a89f96;
+  --text-3: #766d65;
+  --ok: #34d399;
+  --ok-bg: rgba(34, 197, 94, 0.18);
+  --ok-text: #4ade80;
+  --warn: #fbbf24;
+  --warn-bg: rgba(245, 158, 11, 0.18);
+  --warn-text: #fbbf24;
+  --danger: #fb7185;
+  --danger-bg: rgba(244, 63, 94, 0.18);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), 0 10px 28px -6px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-dock: 0 8px 24px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --dock-bg: rgba(36, 31, 28, 0.86);
+  --dock-border: rgba(255, 245, 235, 0.08);
+  --hero-blob: color-mix(in srgb, var(--primary) 16%, #211d1a);
+  --sidebar-active: rgba(255, 245, 235, 0.07);
+  --switch-off: #443d37;
+}
+
+/* ===========================
+   Material You Accent Palettes
+   =========================== */
+[data-accent='blue'] {
+  --primary: #007aff;
+  --primary-soft: rgba(0, 122, 255, 0.13);
+  --primary-glow: rgba(0, 122, 255, 0.34);
+  --on-primary: #ffffff;
+}
+[data-theme='dark'][data-accent='blue'] {
+  --primary: #3b9cff;
+  --primary-soft: rgba(59, 156, 255, 0.18);
+  --primary-glow: rgba(59, 156, 255, 0.35);
+  --on-primary: #071629;
+}
+
+[data-accent='amber'] {
+  --primary: #e08215;
+  --primary-soft: rgba(224, 130, 21, 0.14);
+  --primary-glow: rgba(224, 130, 21, 0.34);
+  --on-primary: #ffffff;
+}
+[data-theme='dark'][data-accent='amber'] {
+  --primary: #f5a642;
+  --primary-soft: rgba(245, 166, 66, 0.18);
+  --primary-glow: rgba(245, 166, 66, 0.36);
+  --on-primary: #261400;
+}
+
+[data-accent='emerald'] {
+  --primary: #059669;
+  --primary-soft: rgba(5, 150, 105, 0.13);
+  --primary-glow: rgba(5, 150, 105, 0.32);
+  --on-primary: #ffffff;
+}
+[data-theme='dark'][data-accent='emerald'] {
+  --primary: #34d399;
+  --primary-soft: rgba(52, 211, 153, 0.17);
+  --primary-glow: rgba(52, 211, 153, 0.32);
+  --on-primary: #042217;
+}
+
+[data-accent='violet'] {
+  --primary: #6d5dfc;
+  --primary-soft: rgba(109, 93, 252, 0.13);
+  --primary-glow: rgba(109, 93, 252, 0.32);
+  --on-primary: #ffffff;
+}
+[data-theme='dark'][data-accent='violet'] {
+  --primary: #a78bfa;
+  --primary-soft: rgba(167, 139, 250, 0.18);
+  --primary-glow: rgba(167, 139, 250, 0.32);
+  --on-primary: #1c1038;
+}
+
+[data-accent='rose'] {
+  --primary: #e11d48;
+  --primary-soft: rgba(225, 29, 72, 0.12);
+  --primary-glow: rgba(225, 29, 72, 0.3);
+  --on-primary: #ffffff;
+}
+[data-theme='dark'][data-accent='rose'] {
+  --primary: #fb7185;
+  --primary-soft: rgba(251, 113, 133, 0.18);
+  --primary-glow: rgba(251, 113, 133, 0.32);
+  --on-primary: #2b0710;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  transition: background-color 0.24s ease, color 0.24s ease;
+}
+
+button,
+input,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--track);
+  border-radius: 99px;
+}
+
+/* ===========================
+   App Frame (Desktop Sidebar + Mobile Floating Dock)
+   =========================== */
+.fl-shell {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background: var(--page);
+  position: relative;
+}
+
+.fl-sidebar {
+  display: none;
+}
+
+.fl-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  position: relative;
+}
+
+.fl-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(16px + var(--safe-top)) 20px 10px;
+  flex-shrink: 0;
+}
+
+.fl-page-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fl-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.win-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--divider);
+  margin: 0 2px;
+}
+
+.win-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--card);
+  padding: 3px;
+  border-radius: var(--r-full);
+  box-shadow: var(--shadow-card);
+}
+
+.win-ctrl-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.win-ctrl-btn:hover {
+  background: var(--tone2);
+  color: var(--text);
+}
+
+.win-ctrl-btn:active {
+  transform: scale(0.92);
+}
+
+.win-ctrl-btn.close:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.login-win-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 8px 14px;
+  z-index: 50;
+}
+
+[data-tauri='true'] .fl-shell,
+[data-tauri='true'] .login-page {
+  border: 1px solid var(--divider);
+}
+
+.fl-circle-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: none;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease-spring), background 0.16s ease;
+}
+
+.fl-circle-btn:hover:not(:disabled) {
+  transform: scale(1.06);
+}
+.fl-circle-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.fl-circle-btn.ok {
+  background: var(--ok);
+  color: #ffffff;
+}
+
+.fl-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 16px calc(98px + var(--safe-bottom));
+}
+
+.fl-content {
+  max-width: 1080px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Mobile Floating Capsule Dock (FlClash Signature) */
+.fl-dock-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(14px + var(--safe-bottom));
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 60;
+  padding: 0 16px;
+}
+
+.fl-dock {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(64px, 78px));
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--r-full);
+  background: var(--dock-bg);
+  border: 1px solid var(--dock-border);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: var(--shadow-dock);
+}
+
+.fl-dock-btn {
+  position: relative;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 7px 6px;
+  border-radius: var(--r-full);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  transition: color 0.18s ease, background 0.18s ease, transform 0.15s var(--ease-spring);
+}
+
+.fl-dock-btn:active {
+  transform: scale(0.93);
+}
+
+.fl-dock-btn.active {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.fl-badge-dot {
+  position: absolute;
+  top: 4px;
+  right: 14px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Desktop Sidebar Breakpoint */
+@media (min-width: 760px) {
+  .fl-dock-wrap {
+    display: none;
+  }
+
+  .fl-sidebar {
+    display: flex;
+    flex-direction: column;
+    width: 208px;
+    padding: 18px 12px 16px;
+    background: var(--sidebar);
+    flex-shrink: 0;
+    gap: 6px;
+    user-select: none;
+  }
+
+  .fl-sidebar-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 10px 14px;
+  }
+
+  .fl-sidebar-brand img {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+
+  .fl-sidebar-name {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  .fl-side-btn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 14px;
+    border: none;
+    border-radius: 13px;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.16s ease, color 0.16s ease;
+  }
+
+  .fl-side-btn:hover {
+    background: var(--sidebar-active);
+    color: var(--text);
+  }
+
+  .fl-side-btn.active {
+    background: var(--sidebar-active);
+    color: var(--text);
+    font-weight: 700;
+  }
+
+  /* FlClash signature left vertical pill indicator */
+  .fl-side-btn.active::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 10px;
+    bottom: 10px;
+    width: 3.5px;
+    border-radius: 99px;
+    background: var(--primary);
+  }
+
+  .fl-side-btn.active svg {
+    color: var(--primary);
+  }
+
+  .fl-side-count {
+    margin-left: auto;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: var(--tone2);
+    color: var(--text-2);
+  }
+
+  .fl-side-btn.active .fl-side-count {
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+
+  .fl-sidebar-footer {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--divider);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .fl-account-chip {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 10px;
+    border-radius: 14px;
+    background: var(--sidebar-active);
+  }
+
+  .fl-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 800;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .fl-account-meta {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .fl-account-name {
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .fl-account-sub {
+    font-size: 11px;
+    color: var(--text-2);
+  }
+
+  .fl-page-header {
+    padding: 18px 24px 10px;
+  }
+
+  .fl-scroll {
+    padding: 6px 24px 28px;
+  }
+}
+
+/* ===========================
+   FlClash Bento Cards & Grids
+   =========================== */
+.fl-card {
+  background: var(--card);
+  border-radius: var(--r-card);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-card);
+  position: relative;
+  transition: background-color 0.24s ease, box-shadow 0.24s ease;
+}
+
+.fl-card-tight {
+  padding: 14px 16px;
+}
+
+.fl-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.fl-card-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.fl-card-meta {
+  font-size: 12px;
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+/* Bento Row Layouts */
+.bento-top {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+.bento-spark-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bento-controls {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.bento-switch-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bento-quad {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bento-bottom {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+@media (min-width: 820px) {
+  .bento-top {
+    grid-template-columns: 1.65fr 2fr;
+  }
+  .bento-controls {
+    grid-template-columns: 1.65fr 2fr;
+  }
+  .bento-quad {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .bento-bottom {
+    grid-template-columns: 1.45fr 1fr;
+  }
+}
+
+/* ===========================
+   Status Hero Card (FlClash Signature Card!)
+   =========================== */
+.status-hero {
+  overflow: hidden;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 158px;
+}
+
+/* Organic wavy right backdrop like FlClash Status card */
+.status-hero-blob {
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  bottom: -12px;
+  width: 42%;
+  min-width: 132px;
+  background: var(--hero-blob);
+  border-radius: 48% 0 0 52% / 58% 0 0 42%;
+  pointer-events: none;
+  transition: background-color 0.25s ease;
+}
+
+.status-hero-left {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  flex: 1;
+  gap: 12px;
+}
+
+.status-hero-right {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px 0 8px;
+  flex-shrink: 0;
+}
+
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--r-full);
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--tone2);
+  color: var(--text-2);
+}
+
+.live-badge.on {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.live-badge.on .live-dot {
+  animation: softPulse 1.8s infinite;
+}
+
+@keyframes softPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+.status-main-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.status-emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: 15px;
+  background: var(--tone);
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.status-headline {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.soft-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--tone);
+  color: var(--text-2);
+}
+
+.soft-pill.ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.soft-pill.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.soft-pill.primary {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.status-foot {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.status-kv-label {
+  font-size: 11px;
+  color: var(--text-3);
+  margin-bottom: 1px;
+}
+
+.status-kv-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Scalloped Material 3 Expressive Play/Pause Button */
+.scalloped-btn {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.22s var(--ease-spring), opacity 0.16s ease;
+  filter: drop-shadow(0 8px 18px var(--primary-glow));
+}
+
+.scalloped-btn:hover:not(:disabled) {
+  transform: scale(1.06);
+}
+.scalloped-btn:active:not(:disabled) {
+  transform: scale(0.93);
+}
+.scalloped-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.scalloped-svg {
+  width: 100%;
+  height: 100%;
+  transition: transform 0.55s var(--ease-spring);
+}
+
+.scalloped-btn.running .scalloped-svg {
+  animation: slowSpin 18s linear infinite;
+}
+
+@keyframes slowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.scalloped-shape {
+  fill: var(--primary);
+}
+
+.scalloped-glyph {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--on-primary);
+}
+
+/* ===========================
+   Sparkline Metric Cards
+   =========================== */
+.spark-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  padding: 16px 18px 0;
+  min-height: 158px;
+}
+
+.spark-figure-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.spark-figure {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.spark-unit {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.spark-sub {
+  font-size: 12px;
+  color: var(--text-2);
+  margin-top: 4px;
+}
+
+.spark-chart-wrap {
+  margin: 8px -18px 0;
+  height: 50px;
+}
+
+.sparkline-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ===========================
+   Control Strip (Mode Pills & Switch Cards)
+   =========================== */
+.mode-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.mode-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--tone);
+  padding: 4px;
+  border-radius: 14px;
+}
+
+.mode-pill-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  padding: 7px 12px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.mode-pill-btn:active {
+  transform: scale(0.96);
+}
+
+.mode-pill-btn.active {
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 3px 10px var(--primary-glow);
+}
+
+.switch-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.switch-card-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.switch-card-sub {
+  font-size: 11px;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+
+/* FlClash / Apple Pill Toggle Switch */
+.fl-switch {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  border-radius: var(--r-full);
+  border: none;
+  background: var(--switch-off);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease;
+}
+
+.fl-switch.on {
+  background: var(--primary);
+}
+
+.fl-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  transition: transform 0.22s var(--ease-spring);
+}
+
+.fl-switch.on::after {
+  transform: translateX(20px);
+}
+
+/* ===========================
+   Quad Compact Metric Cards
+   =========================== */
+.quad-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 15px 16px;
+  min-height: 132px;
+}
+
+.quad-big {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.wavy-progress-svg {
+  width: 100%;
+  height: 12px;
+  display: block;
+}
+
+.segmented-bar {
+  display: flex;
+  gap: 3px;
+  height: 7px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--track);
+}
+
+.seg-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+}
+
+/* ===========================
+   Bottom Table & List Cards
+   =========================== */
+.pill-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.pill-tab {
+  border: none;
+  background: var(--tone);
+  color: var(--text-2);
+  padding: 6px 12px;
+  border-radius: var(--r-full);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.pill-tab.active {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.clean-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.clean-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-block);
+  background: var(--tone);
+  transition: background 0.15s ease;
+}
+
+.clean-row:hover {
+  background: var(--tone2);
+}
+
+.row-icon-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.row-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-sub {
+  font-size: 11.5px;
+  color: var(--text-2);
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.row-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.row-val {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.row-val-sub {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+/* ===========================
+   Buttons & Interactive Pills
+   =========================== */
+.fl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 15px;
+  border-radius: 13px;
+  border: none;
+  background: var(--tone);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s var(--ease-spring), opacity 0.15s ease;
+}
+
+.fl-btn:hover:not(:disabled) {
+  background: var(--tone2);
+}
+.fl-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.fl-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fl-btn.primary {
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 4px 14px var(--primary-glow);
+}
+
+.fl-btn.danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.fl-btn.sm {
+  padding: 6px 11px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+
+.fl-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: none;
+  background: var(--card);
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.fl-icon-btn:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.fl-icon-btn:active {
+  transform: scale(0.92);
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fl-chip {
+  border: none;
+  padding: 6px 12px;
+  border-radius: var(--r-full);
+  background: var(--tone);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.fl-chip.active {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* ===========================
+   Mods Grid (FlClash Proxy Node Cards)
+   =========================== */
+.search-pill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  border-radius: 15px;
+  background: var(--tone);
+  margin-bottom: 12px;
+}
+
+.search-pill input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+}
+
+.mods-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 680px) {
+  .mods-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.mod-node {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: var(--r-block);
+  border: 2px solid transparent;
+  background: var(--tone);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s var(--ease-spring);
+}
+
+.mod-node:hover {
+  background: var(--tone2);
+}
+.mod-node:active {
+  transform: scale(0.985);
+}
+
+.mod-node.selected {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+.mod-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+  background: var(--card);
+  color: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.mod-node.selected .mod-check {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* ===========================
+   Settings & Swatches (FlClash Theme View)
+   =========================== */
+.settings-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+@media (min-width: 860px) {
+  .settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+.pref-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.pref-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.pref-desc {
+  font-size: 12px;
+  color: var(--text-2);
+  margin-top: 2px;
+  line-height: 1.45;
+}
+
+.swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.swatch-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  transition: transform 0.16s var(--ease-spring), box-shadow 0.16s ease;
+}
+
+.swatch-btn:hover {
+  transform: scale(1.1);
+}
+
+.swatch-btn.active {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--primary);
+}
+
+.fl-input {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1.5px solid transparent;
+  background: var(--tone);
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.fl-input:focus {
+  border-color: var(--primary);
+  background: var(--card);
+}
+
+.fl-num-input {
+  width: 86px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  border: 1.5px solid transparent;
+  background: var(--tone);
+  font-size: 14px;
+  font-weight: 800;
+  text-align: center;
+  outline: none;
+}
+
+.fl-num-input:focus {
+  border-color: var(--primary);
+  background: var(--card);
+}
+
+.fl-range {
+  width: 100%;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.preview-bubble {
+  padding: 14px 16px;
+  border-radius: var(--r-block);
+  background: var(--primary-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preview-sentence {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+/* ===========================
+   Login View (Clean FlClash Material You Card)
+   =========================== */
+.login-page {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(20px + var(--safe-top)) 16px calc(24px + var(--safe-bottom));
+  background: radial-gradient(circle at 85% 12%, var(--primary-soft), transparent 42%),
+    var(--page);
+}
+
+.login-shell {
+  width: 100%;
+  max-width: 430px;
+  background: var(--card);
+  border-radius: 32px;
+  padding: 28px 24px 24px;
+  box-shadow: var(--shadow-card);
+  position: relative;
+}
+
+.login-theme-btn {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+}
+
+.login-hero-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  display: block;
+  margin: 0 auto 14px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.14);
+}
+
+.login-heading {
+  margin: 0 0 6px;
+  text-align: center;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.login-tagline {
+  margin: 0 0 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+/* 账号密码登录输入框 */
+.login-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 0 12px;
+  border-radius: 15px;
+  background: var(--card-2, var(--bg-soft, rgba(127, 127, 127, 0.08)));
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.18));
+  color: var(--text-2);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.login-field:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.12);
+}
+
+.login-field input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 12px 0;
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* 记住密码 */
+.login-remember {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 2px 2px 10px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.login-remember input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.login-field input::placeholder {
+  color: var(--text-3, var(--text-2));
+  opacity: 0.75;
+}
+
+.login-note {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--tone);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 14px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.login-divider::before,
+.login-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--divider);
+}
+
+.empty-box {
+  text-align: center;
+  padding: 26px 12px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* Floating Toast */
+.fl-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(92px + var(--safe-bottom));
+  transform: translateX(-50%);
+  z-index: 999;
+  max-width: min(92vw, 440px);
+  padding: 10px 18px;
+  border-radius: var(--r-full);
+  background: var(--text);
+  color: var(--card);
+  box-shadow: var(--shadow-dock);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  animation: toastPop 0.22s var(--ease-spring);
+}
+
+.fl-toast.error {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+@media (min-width: 760px) {
+  .fl-toast {
+    bottom: 24px;
+  }
+}
+
+@keyframes toastPop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.spin {
+  animation: spinAnim 0.85s linear infinite;
+}
+
+@keyframes spinAnim {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}

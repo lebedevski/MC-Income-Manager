@@ -1,0 +1,35 @@
+[package]
+name = "mccash"
+version = "1.1.0"
+description = "mccash - 网易我的世界开发者实时收益监控与语音到账播报"
+authors = ["lebedevski"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "mccash_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# 生产构建必须启用：不带它时 tauri 认为处于 dev 模式，窗口会去连 devUrl(localhost:1420)，
+# 结果就是「双击打开一片空白 / 拒绝连接」。tauri CLI 打包时会自动带上，手工 cargo 构建要显式加：
+#   cargo build --release --features custom-protocol
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tokio = { version = "1", features = ["time"] }
+url = "2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
