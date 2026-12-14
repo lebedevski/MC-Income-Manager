@@ -103,8 +103,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
+      - name: 接受 Android SDK 许可并装齐平台
+        run: |
+          # ubuntu-latest 自带 Android SDK；setup-android@v3 的 --licenses 在新版
+          # cmdline-tools 上会卡在交互提示，这里直接非交互接受许可
+          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
+          fi
       - run: npm ci
       - run: npm run build && npx cap sync android
       - name: 编译 APK
