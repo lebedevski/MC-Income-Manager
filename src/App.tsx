@@ -20,6 +20,7 @@ import type {
 import { announceRevenue, announceSettlementOpen, prefetchAlipayVoice } from './core/audioAndSpeech';
 import { deriveEcoFeeRate } from './core/ecoFee';
 import { ECO_FEE_RATE, setActiveEcoFeeRate } from './core/profit';
+import { APP_VERSION, checkForUpdate, type UpdateInfo } from './core/updateChecker';
 import { clearAllPasswords, clearPassword, loadPassword, savePassword } from './core/secureStore';
 import {
   loginWithPassword,
@@ -64,6 +65,7 @@ import {
 } from './core/settlement';
 import {
   clearAccountSessionStorage,
+  loadDismissedUpdateVersion,
   loadEcoFeeInfo,
   loadHistory,
   loadRememberedEmail,
@@ -76,6 +78,7 @@ import {
   loadCookieHeader,
   replaceCookieInHeader,
   saveCookieHeader,
+  saveDismissedUpdateVersion,
   saveEcoFeeInfo,
   saveHistory,
   saveMods,
@@ -154,6 +157,7 @@ export function App() {
     return saved ?? { rate: ECO_FEE_RATE, months: [], fromHistory: false };
   });
 
+
   const baselineRef = useRef<MonitorBaselineState>(createEmptyMonitorState());
   const nextPollAtRef = useRef<number | null>(null);
   const monitorStartedAtRef = useRef<number | null>(null);
@@ -175,6 +179,51 @@ export function App() {
     setToast({ msg, isError });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  // GitHub 更新检测
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [dismissedUpdate, setDismissedUpdate] = useState(() => loadDismissedUpdateVersion());
+  const updateCheckingRef = useRef(false);
+
+  const handleCheckUpdate = useCallback(
+    async (manual = false) => {
+      if (updateCheckingRef.current) return;
+      updateCheckingRef.current = true;
+      setUpdateChecking(true);
+      try {
+        const info = await checkForUpdate();
+        setUpdateInfo(info);
+        if (manual) {
+          showToast(
+            info.hasUpdate
+              ? `发现新版本 v${info.latestVersion}`
+              : `当前已是最新版本 v${info.currentVersion}`,
+          );
+        }
+      } catch (err) {
+        if (manual) {
+          const msg = err instanceof Error ? err.message : '检查更新失败';
+          showToast(`检查更新失败：${msg}`, true);
+        }
+        // 自动检查失败时静默（离线也能正常用）
+        console.warn('[update] check failed', err);
+      } finally {
+        updateCheckingRef.current = false;
+        setUpdateChecking(false);
+      }
+    },
+    [showToast],
+  );
+
+  useEffect(() => {
+    void handleCheckUpdate(false);
+  }, [handleCheckUpdate]);
+
+  const handleDismissUpdate = useCallback((version: string) => {
+    saveDismissedUpdateVersion(version);
+    setDismissedUpdate(version);
   }, []);
 
   // Apply OreUI theme and Tauri frameless attribute to document root
@@ -974,6 +1023,34 @@ export function App() {
 
         <main className="fl-scroll">
           <div className="fl-content">
+            {updateInfo?.hasUpdate && dismissedUpdate !== updateInfo.latestVersion && (
+              <div className="fl-card" style={{ marginBottom: 12 }}>
+                <div className="pref-row">
+                  <div>
+                    <div className="pref-title">发现新版本 v{updateInfo.latestVersion}</div>
+                    <div className="pref-desc">
+                      当前 v{updateInfo.currentVersion} · 可到 GitHub 发布页下载新版本
+                    </div>
+                  </div>
+                  <div className="chip-row">
+                    <button
+                      type="button"
+                      className="fl-btn sm primary"
+                      onClick={() => void platformOpenExternal(updateInfo.url)}
+                    >
+                      查看更新
+                    </button>
+                    <button
+                      type="button"
+                      className="fl-btn sm"
+                      onClick={() => handleDismissUpdate(updateInfo.latestVersion)}
+                    >
+                      忽略
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
             {activeTab === 'monitor' && (
               <MonitorTab
                 profile={profile}
@@ -1043,6 +1120,10 @@ export function App() {
                 settlementChecking={settlementChecking}
                 settlementError={settlementError}
                 ecoFeeInfo={ecoFeeInfo}
+                currentVersion={APP_VERSION}
+                updateInfo={updateInfo}
+                updateChecking={updateChecking}
+                onCheckUpdate={() => void handleCheckUpdate(true)}
                 onChangeSettings={updateSettings}
                 onTestBroadcast={handleTestBroadcast}
                 onCheckSettlement={() => void checkSettlement(true)}

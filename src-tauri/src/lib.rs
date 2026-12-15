@@ -239,6 +239,45 @@ fn find_cookie(win: &tauri::WebviewWindow, urls: &[Url]) -> Option<String> {
     None
 }
 
+#[derive(serde::Serialize)]
+struct GithubReleasePayload {
+    tag_name: String,
+    name: String,
+    html_url: String,
+    body: String,
+    published_at: String,
+}
+
+/// 检查 GitHub 最新 Release（用 Rust 的 reqwest，避开 WebView 跨域限制）
+#[tauri::command]
+async fn github_latest_release(state: State<'_, AppState>) -> Result<GithubReleasePayload, String> {
+    const URL: &str = "https://api.github.com/repos/lebedevski/MC-Income-Manager/releases/latest";
+    let response = state
+        .http
+        .get(URL)
+        .header(reqwest::header::USER_AGENT, "mccash-update-check")
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("检查更新失败: {}", e))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("GitHub 返回状态 {}", status.as_u16()));
+    }
+    let text = response
+        .text()
+        .await
+        .map_err(|e| format!("读取更新信息失败: {}", e))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("解析更新信息失败: {}", e))?;
+    Ok(GithubReleasePayload {
+        tag_name: value["tag_name"].as_str().unwrap_or("").to_string(),
+        name: value["name"].as_str().unwrap_or("").to_string(),
+        html_url: value["html_url"].as_str().unwrap_or("").to_string(),
+        body: value["body"].as_str().unwrap_or("").to_string(),
+        published_at: value["published_at"].as_str().unwrap_or("").to_string(),
+    })
+}
 #[tauri::command]
 async fn native_speak(text: String, rate: f32, volume: f32) -> Result<(), String> {
     #[cfg(target_os = "windows")]
@@ -580,6 +619,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             netease_request,
             netease_login_request,
+            github_latest_release,
             open_netease_login,
             native_speak,
             update_tray_state,

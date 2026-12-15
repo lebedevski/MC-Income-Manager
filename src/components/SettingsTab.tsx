@@ -49,6 +49,18 @@ interface SettingsTabProps {
   settlementChecking: boolean;
   settlementError: string | null;
   ecoFeeInfo: { rate: number; months: string[]; fromHistory: boolean };
+  currentVersion: string;
+  updateInfo: {
+    currentVersion: string;
+    latestVersion: string;
+    name: string;
+    url: string;
+    notes: string;
+    publishedAt: string;
+    hasUpdate: boolean;
+  } | null;
+  updateChecking: boolean;
+  onCheckUpdate: () => void;
   onChangeSettings: (patch: Partial<BroadcastSettings>) => void;
   onTestBroadcast: (sampleDiamonds: number) => void;
   onCheckSettlement: () => void;
@@ -91,6 +103,10 @@ export function SettingsTab({
   settlementChecking,
   settlementError,
   ecoFeeInfo,
+  currentVersion,
+  updateInfo,
+  updateChecking,
+  onCheckUpdate,
   onChangeSettings,
   onTestBroadcast,
   onCheckSettlement,
@@ -710,6 +726,41 @@ export function SettingsTab({
                 <ExternalLink size={14} />
                 打开仓库
               </button>
+            </div>
+
+            <div className="pref-row">
+              <div>
+                <div className="pref-title">版本与更新</div>
+                <div className="pref-desc">
+                  当前版本 v{currentVersion}
+                  {updateInfo
+                    ? updateInfo.hasUpdate
+                      ? ` · 发现新版本 v${updateInfo.latestVersion}`
+                      : ' · 已是最新版本'
+                    : ''}
+                </div>
+              </div>
+              <div className="chip-row">
+                {updateInfo?.hasUpdate && (
+                  <button
+                    type="button"
+                    className="fl-btn sm primary"
+                    onClick={() => void platformOpenExternal(updateInfo.url)}
+                  >
+                    <ExternalLink size={14} />
+                    查看更新
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="fl-btn sm"
+                  onClick={onCheckUpdate}
+                  disabled={updateChecking}
+                >
+                  <RefreshCw size={14} className={updateChecking ? 'spin' : ''} />
+                  {updateChecking ? '检查中…' : '检查更新'}
+                </button>
+              </div>
             </div>
           </div>
         </section>

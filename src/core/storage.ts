@@ -17,6 +17,7 @@ const KEYS = {
   rememberedEmail: 'dsy_remembered_email_v1',
   ecoFee: 'dsy_eco_fee_v1',
   cookieHeader: 'dsy_cookie_header_v1',
+  updateDismissed: 'dsy_update_dismissed_v1',
 } as const;
 
 const MAX_HISTORY_RECORDS = 120;
@@ -230,4 +231,21 @@ export function replaceCookieInHeader(header: string, name: string, value: strin
   });
   if (!found) next.push(`${name}=${value}`);
   return next.join('; ');
+}
+/** 忽略掉的新版本号（忽略后同一版本不再提示，下次有新版本再提示） */
+export function loadDismissedUpdateVersion(): string {
+  try {
+    return localStorage.getItem(KEYS.updateDismissed) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveDismissedUpdateVersion(version: string): void {
+  try {
+    if (!version) localStorage.removeItem(KEYS.updateDismissed);
+    else localStorage.setItem(KEYS.updateDismissed, version);
+  } catch {
+    // ignore
+  }
 }
