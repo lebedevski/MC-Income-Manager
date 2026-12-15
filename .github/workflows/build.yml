@@ -139,7 +139,7 @@ jobs:
   # ---------------------------------------------------------------- iOS 无签名 ipa
   build-ios:
     needs: test-and-web
-    runs-on: macos-15
+    runs-on: macos-14
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
