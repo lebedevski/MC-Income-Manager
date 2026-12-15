@@ -371,13 +371,20 @@ export function IncomeTab({
     try {
       const parts: string[] = [];
       for (const mod of pickedMods) {
-        let flow = flowCacheRef.current[`${monthKey}|${mod.id}`];
+        const key = `${monthKey}|${mod.id}`;
+        let flow = flowCacheRef.current[key];
         if (flow === undefined) {
-          try {
-            const fetched = await fetchFlowFor(mod, false);
-            flow = fetched ?? 0;
-          } catch {
-            flow = 0;
+          if (cookieRef.current) {
+            try {
+              const fetched = await fetchFlowFor(mod, false);
+              if (fetched !== null) flow = fetched;
+            } catch {
+              // 拿不到就按 0 处理，下面用兜底值
+            }
+          }
+          if (flow === undefined) {
+            // 演示模式 / 未登录时，本月用今日累计兜底，历史月份按 0
+            flow = isCurrentMonth ? snapshots[mod.id]?.todayDiamonds ?? 0 : 0;
           }
         }
         parts.push(statementFor(mod, flow));
