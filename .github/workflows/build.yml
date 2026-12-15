@@ -204,6 +204,26 @@ jobs:
           ls -lh
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: 只取当前版本的更新说明
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          tag = os.environ['TAG']
+          text = open('RELEASE_NOTES.md', encoding='utf-8').read()
+          blocks = re.split(r'(?m)^(?=# )', text)
+          for block in blocks:
+              lines = block.splitlines()
+              if lines and lines[0].startswith('# ') and tag in lines[0]:
+                  body = block.rstrip()
+                  body = re.sub(r'\n-{3,}$', '', body).rstrip() + '\n'
+                  open('release-notes.current.md', 'w', encoding='utf-8').write(body)
+                  break
+          else:
+              raise SystemExit(f'RELEASE_NOTES.md 里找不到 {tag} 的段落')
+          print(open('release-notes.current.md', encoding='utf-8').read())
+          PY
       - name: 创建 / 更新 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -211,9 +231,9 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --title "开发者收益平台 $TAG" --notes-file RELEASE_NOTES.md
+            gh release edit "$TAG" --title "开发者收益平台 $TAG" --notes-file release-notes.current.md
           else
             gh release create "$TAG" release-assets/* \
               --title "开发者收益平台 $TAG" \
-              --notes-file RELEASE_NOTES.md
+              --notes-file release-notes.current.md
           fi
