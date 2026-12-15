@@ -166,6 +166,10 @@ export function App() {
   settingsRef.current = settings;
   const cookieRef = useRef(cookie);
   cookieRef.current = cookie;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  /** 自动结算检查的节流时间（避免 effect 重跑时重复请求） */
+  const lastAutoSettlementCheckRef = useRef(0);
 
   const selectedMods = useMemo(() => {
     const idSet = new Set(selectedIds);
@@ -775,16 +779,37 @@ export function App() {
 
   const checkSettlement = useCallback(
     async (manual = false) => {
-      if (!cookie || !profile || profile.isDemo) {
+      const cookieNow = cookieRef.current;
+      const profileNow = profileRef.current;
+      if (!cookieNow || !profileNow || profileNow.isDemo) {
         if (manual) showToast('演示模式下没有真实结算单', true);
         return;
       }
       if (settlementCheckingRef.current) return;
+      // 自动检查（登录 / 定时器）20 秒内不重复发；手动点「立即检查」不受限
+      if (!manual) {
+        const now = Date.now();
+        if (now - lastAutoSettlementCheckRef.current < 20_000) return;
+        lastAutoSettlementCheckRef.current = now;
+      }
       settlementCheckingRef.current = true;
       setSettlementChecking(true);
 
       try {
-        const rows = await fetchSettlementRows(cookie, handleCookieRefreshed);
+        // 给请求套个超时：网络卡住时也要把「检查中…」状态收回来，不能一直挂着
+        let timeoutId: number | undefined;
+        const timeout = new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(
+            () => reject(new Error('检查结算超时，请检查网络后重试')),
+            30_000,
+          );
+        });
+        const rows = await Promise.race([
+          fetchSettlementRows(cookieNow, handleCookieRefreshed),
+          timeout,
+        ]).finally(() => {
+          if (timeoutId) window.clearTimeout(timeoutId);
+        });
         const status = buildSettlementStatus(rows);
         setSettlement(status);
         setSettlementError(null);

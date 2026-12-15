@@ -2,16 +2,16 @@
 <!--
   mccash application manifest (ascii only: the resource compiler embeds it verbatim).
 
-  - requireAdministrator: the exe always runs elevated (UAC prompt on every launch).
-    Switch to "highestAvailable" to elevate only for admin accounts, or "asInvoker"
-    if you do not want any prompt.
+  - asInvoker: do NOT request elevation. The app itself never needs admin, and an
+    elevated app cannot be closed by the per-user NSIS installer, which used to make
+    upgrades fail with "cannot close the running app".
   - processorArchitecture of the definition identity must be concrete (amd64),
     a wildcard is rejected by mt.exe validation.
   - Common-Controls v6 is required by Tauri dialogs / menus - keep the dependency.
   - dpiAware / dpiAwareness keep the window sharp on high-DPI screens.
 -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="mccash" version="1.1.0.0" processorArchitecture="amd64" />
+  <assemblyIdentity type="win32" name="mccash" version="1.3.1.0" processorArchitecture="amd64" />
 
   <dependency>
     <dependentAssembly>
@@ -29,7 +29,7 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>
