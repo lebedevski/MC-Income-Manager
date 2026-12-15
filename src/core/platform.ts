@@ -1,5 +1,6 @@
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import type { RuntimePlatform } from '../types';
+import { loadCookieHeader, replaceCookieInHeader } from './storage';
 
 export interface DingNativePlugin {
   speak(options: { text: string; rate: number; volume: number }): Promise<void>;
@@ -232,6 +233,18 @@ async function webDecrypt(payload: string): Promise<string> {
   return new TextDecoder().decode(plain);
 }
 
+/**
+ * 接口请求要带整套登录 cookie（NTES_SESS + S_INFO + P_INFO…）。
+ * 只发 NTES_SESS 时 mc-launcher 会回 {"status":"no_login"}，表现就是「登录态失效」。
+ * 这里以当前 NTES_SESS 为准，其它 cookie 沿用登录时保存的那套。
+ */
+function buildCookieHeader(cookieValue: string): string {
+  const saved = loadCookieHeader();
+  if (saved && saved.includes('NTES_SESS=')) {
+    return replaceCookieInHeader(saved, 'NTES_SESS', cookieValue);
+  }
+  return `NTES_SESS=${cookieValue}`;
+}
 export async function platformHttpGet(
   baseUrl: string,
   pathWithQuery: string,
@@ -243,7 +256,7 @@ export async function platformHttpGet(
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<NativeHttpResponse>('netease_request', {
       url: fullUrl,
-      cookie: cookieValue,
+      cookie: buildCookieHeader(cookieValue),
     });
   }
 
@@ -251,7 +264,7 @@ export async function platformHttpGet(
     const res = await DingNative.httpRequest({
       url: fullUrl,
       method: 'GET',
-      cookieHeader: `NTES_SESS=${cookieValue}`,
+      cookieHeader: buildCookieHeader(cookieValue),
     });
     return {
       status: res.status,
@@ -264,7 +277,7 @@ export async function platformHttpGet(
     const res = await CapacitorHttp.get({
       url: fullUrl,
       headers: {
-        Cookie: `NTES_SESS=${cookieValue}`,
+        Cookie: buildCookieHeader(cookieValue),
         Accept: 'application/json, text/plain, */*',
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',

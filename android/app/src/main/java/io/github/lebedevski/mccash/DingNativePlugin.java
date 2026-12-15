@@ -284,6 +284,23 @@ public class DingNativePlugin extends Plugin {
      * 不走 CapacitorHttp：它在部分机型/版本上会丢掉手写的 Cookie 头，
      * 导致登录成功后马上「登录态失效」。这里用 HttpURLConnection 显式收发 Cookie。
      */
+    private static boolean isAllowedNeteaseUrl(String url) {
+        return url.startsWith("https://mc-launcher.webapp.163.com/")
+            || url.startsWith("https://dl.reg.163.com/");
+    }
+
+    private static boolean isRedirectStatus(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    /**
+     * 自己发 HTTP 请求（网易开发者接口 / 网易通行证登录接口）。
+     * 不走 CapacitorHttp：它在部分机型/版本上会丢掉手写的 Cookie 头，
+     * 导致登录成功后马上「登录态失效」。这里用 HttpURLConnection 显式收发 Cookie。
+     *
+     * 另外：mc-launcher 的接口会 308 到带尾斜杠的地址（/incomes → /incomes/），
+     * 不跟跳转就会拿到一页 HTML，所以这里手动跟最多 5 跳。
+     */
     @PluginMethod
     public void httpRequest(PluginCall call) {
         String url = call.getString("url", "");
@@ -295,62 +312,80 @@ public class DingNativePlugin extends Plugin {
             call.reject("缺少 url");
             return;
         }
-        boolean allowed =
-            url.startsWith("https://mc-launcher.webapp.163.com/")
-                || url.startsWith("https://dl.reg.163.com/");
-        if (!allowed) {
+        if (!isAllowedNeteaseUrl(url)) {
             call.reject("仅允许请求网易官方接口");
             return;
         }
 
+        String currentUrl = url;
+        int status = 0;
+        String responseBody = "";
+        JSArray setCookies = new JSArray();
         HttpURLConnection conn = null;
+
         try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setRequestMethod("POST".equalsIgnoreCase(method) ? "POST" : "GET");
-            conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(20000);
-            conn.setReadTimeout(20000);
-            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
-            conn.setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-            );
-            if (cookieHeader != null && !cookieHeader.trim().isEmpty()) {
-                conn.setRequestProperty("Cookie", cookieHeader.trim());
-            }
-
-            if ("POST".equalsIgnoreCase(conn.getRequestMethod())) {
-                conn.setDoOutput(true);
-                conn.setRequestProperty("Content-Type", "application/json");
-                byte[] payload = (body == null ? "" : body).getBytes("UTF-8");
-                conn.setFixedLengthStreamingMode(payload.length);
-                OutputStream out = conn.getOutputStream();
-                out.write(payload);
-                out.flush();
-                out.close();
-            }
-
-            int status = conn.getResponseCode();
-            InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            String responseBody = "";
-            if (stream != null) {
-                ByteArrayOutputStream buf = new ByteArrayOutputStream();
-                byte[] chunk = new byte[8192];
-                int n;
-                while ((n = stream.read(chunk)) != -1) buf.write(chunk, 0, n);
-                stream.close();
-                responseBody = buf.toString("UTF-8");
-            }
-
-            JSArray setCookies = new JSArray();
-            for (Map.Entry<String, List<String>> entry : conn.getHeaderFields().entrySet()) {
-                if (entry.getKey() != null
-                    && "Set-Cookie".equalsIgnoreCase(entry.getKey())
-                    && entry.getValue() != null) {
-                    for (String value : entry.getValue()) setCookies.put(value);
+            for (int hop = 0; hop < 5; hop++) {
+                conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                conn.setRequestMethod("POST".equalsIgnoreCase(method) ? "POST" : "GET");
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(20000);
+                conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+                conn.setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                );
+                if (cookieHeader != null && !cookieHeader.trim().isEmpty()) {
+                    conn.setRequestProperty("Cookie", cookieHeader.trim());
                 }
+
+                if ("POST".equalsIgnoreCase(conn.getRequestMethod())) {
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    byte[] payload = (body == null ? "" : body).getBytes("UTF-8");
+                    conn.setFixedLengthStreamingMode(payload.length);
+                    OutputStream out = conn.getOutputStream();
+                    out.write(payload);
+                    out.flush();
+                    out.close();
+                }
+
+                status = conn.getResponseCode();
+
+                for (Map.Entry<String, List<String>> entry : conn.getHeaderFields().entrySet()) {
+                    if (entry.getKey() != null
+                        && "Set-Cookie".equalsIgnoreCase(entry.getKey())
+                        && entry.getValue() != null) {
+                        for (String value : entry.getValue()) setCookies.put(value);
+                    }
+                }
+
+                if (isRedirectStatus(status)) {
+                    String location = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (location == null || location.isEmpty()) break;
+                    currentUrl = new URL(new URL(currentUrl), location).toString();
+                    if (!isAllowedNeteaseUrl(currentUrl)) {
+                        call.reject("重定向到了不支持的地址");
+                        return;
+                    }
+                    continue;
+                }
+
+                InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                if (stream != null) {
+                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                    byte[] chunk = new byte[8192];
+                    int n;
+                    while ((n = stream.read(chunk)) != -1) buf.write(chunk, 0, n);
+                    stream.close();
+                    responseBody = buf.toString("UTF-8");
+                }
+                break;
             }
 
+            android.util.Log.d("DingHttp", currentUrl + " | status=" + status + " | cookieLen=" + (cookieHeader == null ? 0 : cookieHeader.length()));
             JSObject ret = new JSObject();
             ret.put("status", status);
             ret.put("body", responseBody);
@@ -362,7 +397,6 @@ public class DingNativePlugin extends Plugin {
             if (conn != null) conn.disconnect();
         }
     }
-
     /* ---------------- 记住密码：AndroidKeyStore 里的 AES/GCM 密钥 ---------------- */
 
     private static final String KEYSTORE = "AndroidKeyStore";

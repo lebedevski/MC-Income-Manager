@@ -16,6 +16,7 @@ const KEYS = {
   settlementNotice: 'dsy_settlement_notice_v1',
   rememberedEmail: 'dsy_remembered_email_v1',
   ecoFee: 'dsy_eco_fee_v1',
+  cookieHeader: 'dsy_cookie_header_v1',
 } as const;
 
 const MAX_HISTORY_RECORDS = 120;
@@ -112,6 +113,7 @@ export function saveHistory(records: BroadcastRecord[]): void {
 
 export function clearAccountSessionStorage(): void {
   saveSessionCookie('');
+  clearCookieHeader();
   saveProfile(null);
   saveMods([]);
   saveSelectedModIds([]);
@@ -185,4 +187,47 @@ export function saveEcoFeeInfo(info: {
   } catch {
     // ignore
   }
+}
+
+/** 登录时拿到的整套 cookie（NTES_SESS、S_INFO、P_INFO…），接口请求要整套带上 */
+export function loadCookieHeader(): string {
+  try {
+    return localStorage.getItem(KEYS.cookieHeader) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveCookieHeader(header: string): void {
+  try {
+    if (!header) localStorage.removeItem(KEYS.cookieHeader);
+    else localStorage.setItem(KEYS.cookieHeader, header);
+  } catch {
+    // ignore
+  }
+}
+
+export function clearCookieHeader(): void {
+  try {
+    localStorage.removeItem(KEYS.cookieHeader);
+  } catch {
+    // ignore
+  }
+}
+
+/** 把 head 里某个 cookie 的值替换成 value（其它 cookie 原样保留） */
+export function replaceCookieInHeader(header: string, name: string, value: string): string {
+  if (!header) return `${name}=${value}`;
+  const parts = header.split(';').map((p) => p.trim()).filter(Boolean);
+  let found = false;
+  const next = parts.map((p) => {
+    const eq = p.indexOf('=');
+    if (eq > 0 && p.slice(0, eq).trim() === name) {
+      found = true;
+      return `${name}=${value}`;
+    }
+    return p;
+  });
+  if (!found) next.push(`${name}=${value}`);
+  return next.join('; ');
 }

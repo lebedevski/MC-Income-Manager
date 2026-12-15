@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   absorbSetCookies,
   cookieHeaderOf,
@@ -39,9 +39,12 @@ function mockTransport() {
 describe('neteaseLogin: 登录流程', () => {
   it('ret 是字符串（"201"）也能识别，且后续请求带上 ini 下发的 cookie', async () => {
     const { transport, calls } = mockTransport();
-    const cookie = await loginWithPassword('tester@example.com', 'p@ssw0rd', transport);
+    const result = await loginWithPassword('tester@example.com', 'p@ssw0rd', transport);
 
-    expect(cookie).toBe('session-123');
+    expect(result.cookie).toBe('session-123');
+    // 整套 cookie 都要带上（只发 NTES_SESS 会 no_login）
+    expect(result.cookieHeader).toContain('l_s_x=abc');
+    expect(result.cookieHeader).toContain('NTES_SESS=session-123');
     expect(calls.map((c) => c.url.split('/').pop())).toEqual(['ini', 'powGetP', 'gt', 'l']);
     expect(calls[0].cookie).toBeUndefined();
     expect(calls[1].cookie).toContain('l_s_x=abc');

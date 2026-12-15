@@ -124,20 +124,22 @@ describe('calc: 平台政策折算（conversionMode = policy，默认）', () =>
   };
 
   it('没有作品流水时退化为单笔最低档（分成 50% + 返还补贴 50%）', () => {
-    // 600 钻石 × (1 − 30%) × (50% + 50% × 50%) = 315 钻石 = 3.15 元，未到纳税门槛
-    expect(convertDiamondsToRmb(600, policySettings, [])).toBe(3.15);
-    expect(buildBroadcastText(600, policySettings, [])).toBe('叮！我的世界到账3.15元');
+    // 600 钻石 × (1 − 30%) × (50% + 50% × 50%) = 315 钻石 = 3.15 元；
+    // 个税无起征线，直接按 16% 计入：3.15 × 0.84 = 2.646 → 2.65 元
+    expect(convertDiamondsToRmb(600, policySettings, [])).toBe(2.65);
+    expect(buildBroadcastText(600, policySettings, [])).toBe('叮！我的世界到账2.65元');
     expect(estimateNetRate([], 600).usedFallbackFlow).toBe(true);
   });
 
   it('按各作品流水落档：15 万钻石流水走 30% 分成返还补贴', () => {
     const flows = [{ name: 'A', flow: 150_000 }];
-    // 150000 × 0.7 × (0.5 + 0.5 × 0.3) = 68250 钻石 = 682.5 元 → 682.5 / 150000 = 0.00455 元/钻石
-    expect(convertDiamondsToRmb(600, policySettings, flows)).toBe(2.73);
+    // 150000 × 0.7 × (0.5 + 0.5 × 0.3) = 68250 钻石 = 682.5 元；税 682.5 × 16% = 109.2，到手 573.3 元
+    // 573.3 / 150000 = 0.003822 元/钻石
+    expect(convertDiamondsToRmb(600, policySettings, flows)).toBe(2.29);
     const summary = estimateNetRate(flows, 600);
     expect(summary.subsidyPercent).toBe(0.3);
-    expect(summary.rate).toBeCloseTo(0.00455, 8);
-    expect(summary.taxYuan).toBe(0);
+    expect(summary.rate).toBeCloseTo(0.003822, 6);
+    expect(summary.taxYuan).toBeCloseTo(109.2, 6);
     expect(summary.usedFallbackFlow).toBe(false);
   });
 
@@ -158,7 +160,7 @@ describe('calc: 平台政策折算（conversionMode = policy，默认）', () =>
 
   it('没有快照时用本区间金额自身做单笔估算', () => {
     clearProfitFlowSnapshot();
-    expect(convertDiamondsToRmb(600, policySettings)).toBe(3.15);
+    expect(convertDiamondsToRmb(600, policySettings)).toBe(2.65);
     expect(getProfitFlowSnapshot().modules).toEqual([]);
   });
 });

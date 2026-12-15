@@ -392,11 +392,18 @@ function pickCookie(setCookies: string[], name = 'NTES_SESS'): string | null {
  * 邮箱 + 密码登录，返回 NTES_SESS。
  * 遇到「安全验证」类错误码（803~806）会自动重试，最多 3 次（与 MCDevManager 一致）。
  */
+export interface PasswordLoginResult {
+  /** NTES_SESS 的值（用来展示/持久化） */
+  cookie: string;
+  /** 登录拿到的全部 cookie（NTES_SESS、S_INFO、P_INFO、NTES_YD_SESS 等），接口请求要整套带 */
+  cookieHeader: string;
+}
+
 export async function loginWithPassword(
   email: string,
   password: string,
   transport: LoginHttpTransport,
-): Promise<string> {
+): Promise<PasswordLoginResult> {
   const un = email.trim();
   if (!un) throw new NeteaseLoginError('请输入邮箱', -1);
   if (!password) throw new NeteaseLoginError('请输入密码', -1);
@@ -492,7 +499,16 @@ export async function loginWithPassword(
       if (!cookie) {
         throw new NeteaseLoginError('登录成功但没拿到 NTES_SESS，请改用网页登录', -1);
       }
-      return cookie;
+
+      // 关键：和 MCDevManager 的 Ktor HttpCookies 一样，把登录拿到的整套 cookie 都带上。
+      // 只发 NTES_SESS 时 mc-launcher 会回 {"status":"no_login"}（就是「登录态已失效」）。
+      const jarParts: string[] = [];
+      for (const [name, value] of jar.entries()) {
+        if (!value) continue; // 被清空（expires=1970）的 cookie 不要带
+        jarParts.push(`${name}=${value}`);
+      }
+      const cookieHeader = jarParts.join('; ') || `NTES_SESS=${cookie}`;
+      return { cookie, cookieHeader };
     } catch (err) {
       lastError = err;
       const ret = err instanceof NeteaseLoginError ? err.ret : -1;

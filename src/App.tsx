@@ -73,6 +73,9 @@ import {
   loadSelectedModIds,
   loadSettlementNoticeKey,
   loadSettings,
+  loadCookieHeader,
+  replaceCookieInHeader,
+  saveCookieHeader,
   saveEcoFeeInfo,
   saveHistory,
   saveMods,
@@ -195,6 +198,9 @@ export function App() {
   const handleCookieRefreshed = useCallback((newCookie: string) => {
     setCookie(newCookie);
     saveSessionCookie(newCookie);
+    // 整套 cookie 里的 NTES_SESS 也要同步成新的
+    const header = loadCookieHeader();
+    if (header) saveCookieHeader(replaceCookieInHeader(header, 'NTES_SESS', newCookie));
   }, []);
 
   const refreshRealMods = useCallback(
@@ -332,7 +338,7 @@ export function App() {
       setLoginError(null);
       try {
         // 与 MCDevManager 相同：SM4 + RSA + VDF 走 dl.reg.163.com 的四步登录
-        const sessionCookie = await loginWithPassword(email, password, {
+        const loginResult = await loginWithPassword(email, password, {
           post: platformLoginPost,
         });
         saveRememberedEmail(email);
@@ -342,7 +348,9 @@ export function App() {
         } else {
           clearPassword(email);
         }
-        await completeRealLogin(sessionCookie);
+        // 把整套 cookie（NTES_SESS + S_INFO + P_INFO…）存下来，后续接口请求都带着
+        saveCookieHeader(loginResult.cookieHeader);
+        await completeRealLogin(loginResult.cookie);
       } catch (err) {
         const msg =
           err instanceof NeteaseLoginError
@@ -1012,6 +1020,7 @@ export function App() {
                 settlement={settlement}
                 cookie={cookie}
                 ecoFeeInfo={ecoFeeInfo}
+                developerName={profile.nickname}
                 onCookieRefreshed={handleCookieRefreshed}
               />
             )}

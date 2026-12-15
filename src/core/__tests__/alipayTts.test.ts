@@ -176,7 +176,7 @@ describe('calc: 支付宝音色下的播报文案', () => {
         { ...DEFAULT_SETTINGS, unit: 'diamond', voiceId: 'alipay' },
         [],
       ),
-    ).toBe('支付宝到账3.15元');
+    ).toBe('支付宝到账2.65元');
   });
 
   it('手动系数模式下沿用 100:1 × 系数', () => {

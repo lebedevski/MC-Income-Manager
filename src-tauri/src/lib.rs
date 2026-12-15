@@ -64,13 +64,20 @@ async fn netease_request(
         return Err("仅允许请求网易我的世界开发者平台官方接口".to_string());
     }
 
+    // 前端会传入整套 cookie 头（NTES_SESS + S_INFO + P_INFO…）；
+    // 若只传了 NTES_SESS 的值，就按老格式补前缀。
+    let cookie_header = {
+        let value = cookie.trim();
+        if value.contains('=') {
+            value.to_string()
+        } else {
+            format!("{}={}", COOKIE_NAME, value)
+        }
+    };
     let response = state
         .http
         .get(&url)
-        .header(
-            reqwest::header::COOKIE,
-            format!("{}={}", COOKIE_NAME, cookie.trim()),
-        )
+        .header(reqwest::header::COOKIE, cookie_header)
         .header(reqwest::header::ACCEPT, "application/json, text/plain, */*")
         .header(
             reqwest::header::USER_AGENT,
@@ -160,7 +167,7 @@ async fn open_netease_login(app: AppHandle) -> Result<(), String> {
 
     let login_url = Url::parse(NETEASE_LOGIN_URL).map_err(|e| e.to_string())?;
     let login_win = WebviewWindowBuilder::new(&app, "netease-login", WebviewUrl::External(login_url))
-        .title("登录网易我的世界开发者平台 - 叮收益")
+        .title("登录网易我的世界开发者平台")
         .inner_size(540.0, 680.0)
         .center()
         .resizable(true)
@@ -531,7 +538,7 @@ pub fn run() {
                 }
                 Err(errors) => {
                     let msg = format!(
-                        "mccash 无法创建窗口。\n\n{errors}\n\
+                        "开发者收益平台无法创建窗口。\n\n{errors}\n\
                          常见原因：WebView2 运行时缺失、数据目录没有写权限、被安全软件拦截。\n\
                          安装 WebView2 Runtime 后重试，或把上面的信息反馈给开发者。"
                     );
@@ -626,7 +633,7 @@ fn show_native_error(msg: &str) {
     }
 
     let text: Vec<u16> = OsStr::new(msg).encode_wide().chain(std::iter::once(0)).collect();
-    let caption: Vec<u16> = OsStr::new("mccash 启动失败")
+    let caption: Vec<u16> = OsStr::new("开发者收益平台启动失败")
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
@@ -664,7 +671,7 @@ fn create_main_window(app: &tauri::App) -> Result<tauri::WebviewWindow, String> 
     let mut errors = String::new();
     for (label, data_dir) in candidates {
         let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-            .title("mccash")
+            .title("开发者收益平台")
             .inner_size(960.0, 660.0)
             .min_inner_size(380.0, 580.0)
             .resizable(true)

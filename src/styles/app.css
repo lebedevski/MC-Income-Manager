@@ -1660,3 +1660,42 @@ textarea {
     transform: rotate(360deg);
   }
 }
+
+/* 折叠口径说明（默认收起） */
+details.pref-fold {
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.28));
+  padding: 8px 10px;
+  background: var(--card);
+}
+
+details.pref-fold > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+
+details.pref-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.pref-fold > summary::before {
+  content: '▸';
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+details.pref-fold[open] > summary::before {
+  content: '▾';
+}
+
+.omit {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
