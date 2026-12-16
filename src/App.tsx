@@ -19,6 +19,7 @@ import type {
 } from './types';
 import { announceRevenue, announceSettlementOpen, prefetchAlipayVoice } from './core/audioAndSpeech';
 import { deriveEcoFeeRate } from './core/ecoFee';
+import { deriveEcoFeeFromOfficialMonths, recentMonthKeys } from './core/ecoOfficial';
 import { ECO_FEE_RATE, setActiveEcoFeeRate } from './core/profit';
 import { APP_VERSION, checkForUpdate, type UpdateInfo } from './core/updateChecker';
 import { clearAllPasswords, clearPassword, loadPassword, savePassword } from './core/secureStore';
@@ -518,32 +519,42 @@ export function App() {
           }
           fetchedSnapshots = demoSimRef.current.getSnapshots(modsToPoll);
         } else {
-          for (const mod of modsToPoll) {
-            try {
-              const snap = await fetchModTodayIncome(
-                cookieRef.current,
-                mod,
-                nowMs,
-                handleCookieRefreshed,
-              );
-              fetchedSnapshots.push(snap);
-            } catch (err) {
-              if (err instanceof AuthExpiredError) {
-                throw err;
-              }
-              fetchedSnapshots.push({
-                modId: mod.id,
-                modName: mod.name,
-                platform: mod.platform,
-                todayDiamonds: 0,
-                todayPoints: 0,
-                orderCount: 0,
-                orders: [],
-                failed: true,
-                errorMsg: err instanceof Error ? err.message : '请求失败',
-              });
+          // 并行拉取（之前逐个 await，选了二三十个组件时一轮要等很久）
+          const settled = await Promise.allSettled(
+            modsToPoll.map((mod) =>
+              fetchModTodayIncome(cookieRef.current, mod, nowMs, handleCookieRefreshed),
+            ),
+          );
+          for (const result of settled) {
+            if (result.status === 'fulfilled') {
+              fetchedSnapshots.push(result.value);
+            } else if (result.reason instanceof AuthExpiredError) {
+              throw result.reason;
             }
           }
+          // 失败的要按组件补一条 failed 快照，区分「没拉到」和「0 收益」
+          const okIds = new Set(fetchedSnapshots.map((s) => s.modId));
+          modsToPoll.forEach((mod, idx) => {
+            if (okIds.has(mod.id)) return;
+            const result = settled[idx];
+            const reason =
+              result && result.status === 'rejected'
+                ? result.reason instanceof Error
+                  ? result.reason.message
+                  : '请求失败'
+                : '请求失败';
+            fetchedSnapshots.push({
+              modId: mod.id,
+              modName: mod.name,
+              platform: mod.platform,
+              todayDiamonds: 0,
+              todayPoints: 0,
+              orderCount: 0,
+              orders: [],
+              failed: true,
+              errorMsg: reason,
+            });
+          });
         }
 
         const evalResult = evaluatePollSnapshots(
@@ -816,12 +827,35 @@ export function App() {
 
         // 有历史结算单就用它逆推真实生态费率（2026-01 起），后续预估都按这个费率
         const derived = deriveEcoFeeRate(rows);
-        const nextEco = {
+        let nextEco = {
           rate: derived.rate,
           months: derived.months,
           fromHistory: derived.fromHistory,
         };
-        setActiveEcoFeeRate(derived.fromHistory ? derived.rate : null);
+        // 优先用官方「月度汇总」口径 e = 1 − 开发者分成 ÷ (钻石总流水 × Rd)；
+        // 取最近几个月（结算单里出现过的月份优先），拿不到再回退到结算单逆推值。
+        try {
+          const settleMonths = rows
+            .map((r) => r.month)
+            .filter((m) => /^\d{4}-\d{2}$/.test(m) && m >= '2026-01');
+          const candidates = Array.from(
+            new Set([
+              ...settleMonths.sort((a, b) => (a < b ? 1 : -1)),
+              ...recentMonthKeys(Date.now(), 3),
+            ]),
+          );
+          const official = await deriveEcoFeeFromOfficialMonths(
+            cookieNow,
+            candidates,
+            handleCookieRefreshed,
+          );
+          if (official) {
+            nextEco = { rate: official.rate, months: official.months, fromHistory: true };
+          }
+        } catch {
+          // 官方口径拿不到就沿用结算单逆推值
+        }
+        setActiveEcoFeeRate(nextEco.fromHistory ? nextEco.rate : null);
         setEcoFeeInfo(nextEco);
         saveEcoFeeInfo(nextEco);
 

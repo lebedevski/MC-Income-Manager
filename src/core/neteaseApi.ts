@@ -1,6 +1,11 @@
 import type { DeveloperProfile, ModIncomeSnapshot, ModItem, RealtimeOrder } from '../types';
 import { getBeijingDayWindow } from './calc';
 import { platformHttpGet } from './platform';
+import {
+  buildOfficialMonthSummary,
+  type OfficialMonthRow,
+  type OfficialMonthSummary,
+} from './officialMonth';
 
 export const NETEASE_MC_DEV_API = 'https://mc-launcher.webapp.163.com';
 export const NETEASE_LOGIN_PAGE = 'https://mcdev.webapp.163.com/#/login/';
@@ -494,4 +499,196 @@ export async function fetchSettlementRows(
     totalUsagePrice: toNumber(row.total_usage_price),
     playPlanIncome: toNumber(row.play_plan_income),
   }));
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * 官方「数据分析 → 月度汇总」
+ *
+ * 网页端对应页面：
+ *   https://mcdev.webapp.163.com/#/dataAnalysis/dataAnalysis_summary/pc
+ *   .../lobby、.../jgpe、.../jgpc（另外还有 /pe、/pc 等 tab）
+ *
+ * 接口与参数取自该页面的前端代码（whichApi / whichTopParams / params）：
+ *   - 普通 tab（pe / pc）：GET data_analysis/month_detail/
+ *   - 联机大厅 tab（lobby）：  GET data_analysis/goods/month_detail/  platform=pe&category=pe&mc_type=1
+ *   - 商品 tab（jgpe / jgpc）：GET data_analysis/goods/month_detail/  mc_type=0
+ *   - 其余（jpe / jpc）：     GET data_analysis/multi/month_detail/
+ *   - 广告（adv）：           GET data_analysis/adv/month_detail/
+ * 每月只发这几个请求就能拿到账号/各组件整月数据（total_diamond、channel_ip_cost、
+ * sharable_flow、developer_share…），不用再逐个组件去拉区间收益（又慢又容易漏）。
+ * ---------------------------------------------------------------------------------------------- */
+
+interface RawOfficialMonthRow {
+  monthid?: string | number;
+  month_id?: string | number;
+  iid?: string | number;
+  item_id?: string | number;
+  res_name?: string;
+  item_name?: string;
+  game_name?: string;
+  total_diamond?: string | number;
+  channel_ip_cost?: string | number;
+  sharable_flow?: string | number;
+  developer_share?: string | number;
+  incentive_income?: string | number;
+  [key: string]: unknown;
+}
+
+interface RawOfficialMonthData {
+  data?: RawOfficialMonthRow[];
+  items?: RawOfficialMonthRow[];
+}
+
+interface OfficialMonthSpec {
+  kind: string;
+  path: string;
+  platform: 'pe' | 'pc';
+  category: string;
+  mcType?: '0' | '1';
+  daySort: string;
+}
+
+const OFFICIAL_MONTH_SPECS: OfficialMonthSpec[] = [
+  { kind: 'pe', path: '/data_analysis/month_detail/', platform: 'pe', category: 'pe', daySort: 'cnt_buy' },
+  { kind: 'pc', path: '/data_analysis/month_detail/', platform: 'pc', category: 'comp', daySort: 'cnt_buy' },
+  { kind: 'lobby', path: '/data_analysis/goods/month_detail/', platform: 'pe', category: 'pe', mcType: '1', daySort: 'cnt_buy' },
+  { kind: 'jgpe', path: '/data_analysis/goods/month_detail/', platform: 'pe', category: 'pe_multi', mcType: '0', daySort: 'cnt_buy' },
+  { kind: 'jgpc', path: '/data_analysis/goods/month_detail/', platform: 'pc', category: 'multi', mcType: '0', daySort: 'cnt_buy' },
+  { kind: 'jpe', path: '/data_analysis/multi/month_detail/', platform: 'pe', category: 'pe_multi', daySort: 'pay_role' },
+  { kind: 'jpc', path: '/data_analysis/multi/month_detail/', platform: 'pc', category: 'multi', daySort: 'pay_role' },
+];
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/** "2026-11" → { start: "20261101", end: "20261130" } */
+function officialMonthRange(monthKey: string): { start: string; end: string } | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (month < 1 || month > 12) return null;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    start: `${m[1]}${m[2]}01`,
+    end: `${m[1]}${m[2]}${pad2(lastDay)}`,
+  };
+}
+
+/** 接口返回的 monthid 形如 20261101 / 2026-11-01 / 202611 → 统一成 YYYY-MM（解析不了返回 ''） */
+function monthKeyOfMonthId(raw: string | number | undefined): string {
+  const digits = String(raw ?? '').replace(/[^0-9]/g, '');
+  if (digits.length < 6) return '';
+  const year = digits.slice(0, 4);
+  const month = digits.slice(4, 6);
+  const mm = Number(month);
+  if (mm < 1 || mm > 12) return '';
+  return `${year}-${month}`;
+}
+
+function toOfficialRow(raw: RawOfficialMonthRow, fallbackMonth: string): OfficialMonthRow {
+  const row = raw as Record<string, unknown>;
+  const num = (keys: string[]): number => {
+    for (const k of keys) {
+      const v = row[k];
+      if (v !== undefined && v !== null && v !== '') {
+        const n = Number(v);
+        if (Number.isFinite(n)) return n;
+      }
+    }
+    return 0;
+  };
+  const str = (keys: string[]): string => {
+    for (const k of keys) {
+      const v = row[k];
+      if (typeof v === 'string' && v) return v;
+    }
+    return '';
+  };
+  return {
+    iid: str(['iid', 'item_id', 'res_id']),
+    month: monthKeyOfMonthId(raw.monthid ?? raw.month_id) || fallbackMonth,
+    resName: str(['res_name', 'item_name', 'name']),
+    gameName: str(['game_name']),
+    totalDiamond: num(['total_diamond', 'total_diamonds']),
+    channelIpCost: num(['channel_ip_cost', 'channel_ip_fee', 'ip_cost']),
+    sharableFlow: num(['sharable_flow', 'share_flow', 'shareable_flow']),
+    developerShare: num(['developer_share', 'dev_share']),
+    incentiveIncome: num(['incentive_income', 'incentive']),
+  };
+}
+
+function extractOfficialRows(data: unknown): RawOfficialMonthRow[] {
+  if (Array.isArray(data)) return data as RawOfficialMonthRow[];
+  if (data && typeof data === 'object') {
+    const d = data as RawOfficialMonthData;
+    if (Array.isArray(d.data)) return d.data;
+    if (Array.isArray(d.items)) return d.items;
+  }
+  return [];
+}
+
+/**
+ * 拉取某个月的官方月度汇总（所有 tab 合并后按组件汇总）。
+ * 单个 tab 失败不影响其它 tab；全部失败才抛错；登录失效优先抛 AuthExpiredError。
+ */
+export async function fetchOfficialMonthSummary(
+  cookie: string,
+  monthKey: string,
+  onCookieRefreshed?: (newCookie: string) => void,
+): Promise<OfficialMonthSummary> {
+  const range = officialMonthRange(monthKey);
+  if (!range) throw new NeteaseApiError(`月份格式不对：${monthKey}`);
+
+  const now = new Date(Date.now() + 8 * 60 * 60 * 1000);
+  const prevMonthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, now.getUTCDate()));
+  const dayDateId = `${prevMonthDate.getUTCFullYear()}${pad2(prevMonthDate.getUTCMonth() + 1)}${pad2(
+    prevMonthDate.getUTCDate(),
+  )}`;
+
+  const tasks = OFFICIAL_MONTH_SPECS.map(async (spec) => {
+    const params = new URLSearchParams();
+    params.set('platform', spec.platform);
+    params.set('category', spec.category);
+    params.set('start_date', range.start);
+    params.set('end_date', range.end);
+    params.set('sort', 'monthid');
+    params.set('order', 'DESC');
+    params.set('start', '0');
+    params.set('span', '9999999');
+    params.set('day_sort', spec.daySort);
+    params.set('day_span', '100000');
+    params.set('day_dateid', dayDateId);
+    if (spec.mcType) params.set('mc_type', spec.mcType);
+    const data = await requestNeteaseJson<unknown>(
+      `${spec.path}?${params.toString()}`,
+      cookie,
+      onCookieRefreshed,
+    );
+    return extractOfficialRows(data);
+  });
+
+  const settled = await Promise.allSettled(tasks);
+  let authError: unknown = null;
+  let firstError: unknown = null;
+  const collected: RawOfficialMonthRow[] = [];
+  for (const r of settled) {
+    if (r.status === 'fulfilled') {
+      collected.push(...r.value);
+    } else {
+      if (r.reason instanceof AuthExpiredError) authError = authError ?? r.reason;
+      firstError = firstError ?? r.reason;
+    }
+  }
+  if (authError) throw authError;
+  if (collected.length === 0 && firstError) {
+    throw firstError instanceof Error ? firstError : new NeteaseApiError('获取官方月度数据失败');
+  }
+
+  const rows = collected
+    .map((raw) => toOfficialRow(raw, monthKey))
+    .filter((r) => r.month === monthKey && r.iid);
+
+  return buildOfficialMonthSummary(monthKey, rows);
 }

@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calculator, Coins, Copy, RefreshCw, Scale, Sliders, TrendingUp } from 'lucide-react';
+import { Calculator, Coins, Copy, RefreshCw, Scale, Sliders } from 'lucide-react';
 import type { ModIncomeSnapshot, ModItem } from '../types';
-import { getBeijingMonthKey, getBeijingMonthWindow } from '../core/calc';
-import { fetchModRangeIncome } from '../core/neteaseApi';
+import { getBeijingMonthKey } from '../core/calc';
+import { fetchOfficialMonthSummary } from '../core/neteaseApi';
 import { describeSettlementStatus, type SettlementStatus } from '../core/settlement';
 import {
   calcModuleIncome,
   diamondsToYuan,
   type SettlementNumbers,
 } from '../core/moduleIncome';
-import { INCOME_TAX_RATE } from '../core/profit';
+import {
+  calcOfficialComponentIncome,
+  type OfficialMonthSummary,
+} from '../core/officialMonth';
 import { buildComponentStatement } from '../core/statement';
 import { copyTextToClipboard } from '../core/clipboard';
 
@@ -46,47 +49,58 @@ function recentMonths(count = 12): string[] {
   return out;
 }
 
+/** 组件平台后缀：手游 PE / 端游 PC */
 function platformLabelOf(mod: ModItem | undefined): string {
   if (!mod) return '';
-  return mod.platform === 'pe' ? 'PE' : '联机大厅';
+  return mod.platform === 'pe' ? 'PE' : 'PC';
 }
 
-/** 多个值 → 「A / B」；只有一个时就是它本身 */
-function joinPercents(values: number[], digits: number): string {
+/** 是否是「钻石组件」：钻石付费 / 联机大厅内购 / 有付费（与模组页的「仅钻石付费」一致） */
+function isDiamondMod(mod: ModItem): boolean {
+  return mod.priceType === 'diamond' || mod.hasLobbyChannel || mod.price > 0;
+}
+
+function joinNumberList(values: number[], digits: number): string {
   const uniq = Array.from(new Set(values.map((v) => Number(v.toFixed(6)))));
   return uniq.map((v) => formatPercent(v, digits)).join(' / ');
 }
 
-interface MergedNumbers {
+/** 单个组件的统一折算结果（官方口径或政策估算） */
+interface RowCalc {
+  mod: ModItem;
+  flow: number;
   face: number;
   eco: number;
-  developerShare: number;
-  moduleSubsidy: number;
+  ecoRate: number;
+  devShare: number;
+  incentive: number;
+  cash: number;
   tax: number;
-  techFee: number;
-  usageFee: number;
-  net: number;
-  preTax: number;
   taxPercent: number;
-  shareTiers: number[];
-  subsidyPercents: number[];
+  tech: number;
+  usage: number;
+  net: number;
+  rd: number;
+  subsidyPercent: number | null;
+  mode: 'official' | 'policy';
 }
 
-function emptyMerged(): MergedNumbers {
-  return {
-    face: 0,
-    eco: 0,
-    developerShare: 0,
-    moduleSubsidy: 0,
-    tax: 0,
-    techFee: 0,
-    usageFee: 0,
-    net: 0,
-    preTax: 0,
-    taxPercent: INCOME_TAX_RATE,
-    shareTiers: [],
-    subsidyPercents: [],
-  };
+/** 多选组件合并后的合计 */
+interface MergedCalc {
+  face: number;
+  eco: number;
+  ecoRate: number;
+  devShare: number;
+  incentive: number;
+  cash: number;
+  tax: number;
+  taxPercent: number;
+  tech: number;
+  usage: number;
+  net: number;
+  rdList: number[];
+  subsidyList: number[];
+  mode: 'official' | 'policy';
 }
 
 export function IncomeTab({
@@ -99,7 +113,9 @@ export function IncomeTab({
   developerName,
   onCookieRefreshed,
 }: IncomeTabProps) {
-  const modById = useMemo(() => new Map(mods.map((m) => [m.id, m])), [mods]);
+  // 收益分析只保留钻石组件
+  const diamondMods = useMemo(() => mods.filter(isDiamondMod), [mods]);
+  const modById = useMemo(() => new Map(diamondMods.map((m) => [m.id, m])), [diamondMods]);
 
   const currentMonth = getBeijingMonthKey();
   const months = useMemo(() => {
@@ -117,13 +133,16 @@ export function IncomeTab({
   const [pickedIds, setPickedIds] = useState<string[]>(() => {
     const sel = selectedIds.filter((id) => modById.has(id));
     if (sel.length > 0) return sel;
-    return mods[0] ? [mods[0].id] : [];
+    return diamondMods[0] ? [diamondMods[0].id] : [];
   });
 
-  const [loading, setLoading] = useState(false);
-  const [fetchProgress, setFetchProgress] = useState<{ done: number; total: number } | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [flowSource, setFlowSource] = useState<'api' | 'manual' | 'snapshot' | 'none'>('none');
+  // 官方月度汇总数据（来自 data_analysis/month_detail 系列接口）
+  const [summary, setSummary] = useState<OfficialMonthSummary | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const summaryKeyRef = useRef('');
+
+  const [flowSource, setFlowSource] = useState<'official' | 'snapshot' | 'manual' | 'none'>('none');
   const [copyHint, setCopyHint] = useState('');
 
   const [monthFlowDraft, setMonthFlowDraft] = useState('0');
@@ -138,24 +157,27 @@ export function IncomeTab({
     [pickedIds, modById],
   );
 
-  // 组件列表异步加载后，清理失效选择并补一个默认选择
+  // 组件列表异步加载后，清理失效选择（并把默认选择限定在钻石组件内）
   useEffect(() => {
-    if (mods.length === 0) return;
+    if (diamondMods.length === 0) {
+      setPickedIds((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
     setPickedIds((prev) => {
       const keep = prev.filter((id) => modById.has(id));
       if (keep.length > 0) return keep;
       const sel = selectedIds.filter((id) => modById.has(id));
-      return sel.length > 0 ? sel : [mods[0].id];
+      return sel.length > 0 ? sel : [diamondMods[0].id];
     });
-  }, [mods, selectedIds, modById]);
+  }, [diamondMods, selectedIds, modById]);
 
   const filteredMods = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return mods;
-    return mods.filter(
+    if (!q) return diamondMods;
+    return diamondMods.filter(
       (m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q),
     );
-  }, [mods, search]);
+  }, [diamondMods, search]);
 
   // 结算单数字（默认取对账单，可手改）
   const [settleDraft, setSettleDraft] = useState({
@@ -173,102 +195,105 @@ export function IncomeTab({
       techServiceFee: String(row?.techServiceFee ?? 0),
       totalUsagePrice: String(row?.totalUsagePrice ?? 0),
     });
-    // 历史月份优先用结算单里的「平台当月总流水」，它才是全站口径
-    if (row && row.totalDiamond > 0) setMonthFlowDraft(String(row.totalDiamond));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [monthKey, row?.id]);
 
-  // 回调与 cookie 放进 ref：避免它们变化触发重复拉取（那会让数字一直闪）
+  // 回调与 cookie 放进 ref：避免它们变化触发重复拉取
   const cookieRef = useRef(cookie);
   cookieRef.current = cookie;
   const onRefreshedRef = useRef(onCookieRefreshed);
   onRefreshedRef.current = onCookieRefreshed;
   const monthKeyRef = useRef(monthKey);
   monthKeyRef.current = monthKey;
-  const pickedModsRef = useRef<ModItem[]>(pickedMods);
-  pickedModsRef.current = pickedMods;
 
-  /** 已经拉过数据的「月份|作品」→ 流水，避免同一个选择反复请求 */
-  const flowCacheRef = useRef<Record<string, number>>({});
-  const [, setFlowTick] = useState(0);
-  const bumpFlow = () => setFlowTick((v) => v + 1);
-
-  /** 逐个拉取已选组件当月的流水（有缓存就跳过） */
-  const ensureFlows = useCallback(async (force = false) => {
+  /** 拉取官方月度汇总（每月只发 5~7 个请求，一次拿全所有组件） */
+  const loadSummary = useCallback(async (force = false) => {
     const month = monthKeyRef.current;
-    const targets = pickedModsRef.current.filter(
-      (m) => force || flowCacheRef.current[`${month}|${m.id}`] === undefined,
-    );
-    if (targets.length === 0) return;
     const cookieNow = cookieRef.current;
     if (!cookieNow) {
-      setFlowSource('none');
+      setSummary(null);
+      summaryKeyRef.current = '';
       return;
     }
+    if (!force && summaryKeyRef.current === month) return;
 
-    setLoading(true);
-    setLoadError(null);
-    setFetchProgress({ done: 0, total: targets.length });
-    let done = 0;
-    for (const mod of targets) {
-      if (monthKeyRef.current !== month) return; // 切了月份就放弃剩下的
-      try {
-        const { beginTime, endTime } = getBeijingMonthWindow(month);
-        const res = await fetchModRangeIncome(
-          cookieNow,
-          mod,
-          beginTime,
-          endTime,
-          onRefreshedRef.current,
-        );
-        flowCacheRef.current[`${month}|${mod.id}`] = res.diamonds;
-        setFlowSource('api');
-      } catch (err) {
-        setLoadError(err instanceof Error ? err.message : '拉取流水失败');
-      }
-      done += 1;
-      setFetchProgress({ done, total: targets.length });
-      bumpFlow();
-    }
-    if (monthKeyRef.current === month) {
-      setLoading(false);
-      setFetchProgress(null);
+    setSummaryLoading(true);
+    setSummaryError(null);
+    try {
+      const s = await fetchOfficialMonthSummary(cookieNow, month, onRefreshedRef.current);
+      if (monthKeyRef.current !== month) return; // 切了月份，丢弃过期响应
+      summaryKeyRef.current = month;
+      setSummary(s);
+      if (s.totalDiamond > 0) setMonthFlowDraft(String(s.totalDiamond));
+    } catch (err) {
+      if (monthKeyRef.current !== month) return;
+      setSummary(null);
+      summaryKeyRef.current = '';
+      setSummaryError(err instanceof Error ? err.message : '获取官方月度数据失败');
+    } finally {
+      if (monthKeyRef.current === month) setSummaryLoading(false);
     }
   }, []);
 
-  // 已选组件 / 月份 / 登录状态变化时，自动补齐流水
   useEffect(() => {
-    if (!cookie) return;
-    void ensureFlows(false);
-  }, [monthKey, pickedIds.join(','), cookie, ensureFlows]);
+    void loadSummary();
+  }, [monthKey, cookie, loadSummary]);
 
-  /** 某个组件当月流水：优先缓存，其次本月快照（演示/未登录兜底） */
+  /** 手动改过的组件流水（key = 月份|组件ID） */
+  const overrideRef = useRef<Record<string, number>>({});
+  const [, setFlowTick] = useState(0);
+  const bumpFlow = () => setFlowTick((v) => v + 1);
+
+  const officialRowByIid = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of summary?.rows ?? []) map.set(r.iid, r.totalDiamond);
+    return map;
+  }, [summary]);
+
+  const useOfficial = Boolean(summary && summary.rows.length > 0);
+
+  /** 某个组件当月流水：手动 > 官方月度数据 > 本月今日累计（演示/未登录兜底）> 0 */
   const flowOf = useCallback(
-    (modId: string): number | undefined => {
-      const cached = flowCacheRef.current[`${monthKey}|${modId}`];
-      if (cached !== undefined) return cached;
+    (modId: string): number => {
+      const override = overrideRef.current[`${monthKey}|${modId}`];
+      if (override !== undefined) return override;
+      const official = officialRowByIid.get(modId);
+      if (official !== undefined) return official;
       if (isCurrentMonth) return snapshots[modId]?.todayDiamonds ?? 0;
-      return undefined;
+      return 0;
     },
-    [monthKey, isCurrentMonth, snapshots],
+    [monthKey, officialRowByIid, isCurrentMonth, snapshots],
   );
 
-  // 没有 cookie 时用今日累计兜底，给个来源提示
+  const hasManualFlow = pickedMods.some(
+    (m) => overrideRef.current[`${monthKey}|${m.id}`] !== undefined,
+  );
+
+  // 数据来源提示
   useEffect(() => {
-    if (cookie) return;
-    if (!isCurrentMonth) {
+    if (hasManualFlow) {
+      setFlowSource('manual');
+    } else if (useOfficial) {
+      setFlowSource('official');
+    } else if (!cookie && isCurrentMonth) {
+      const hasSnapshot = pickedMods.some((m) => (snapshots[m.id]?.todayDiamonds ?? 0) > 0);
+      setFlowSource(hasSnapshot ? 'snapshot' : 'none');
+    } else {
       setFlowSource('none');
-      return;
     }
-    const hasSnapshot = pickedMods.some((m) => (snapshots[m.id]?.todayDiamonds ?? 0) > 0);
-    setFlowSource(hasSnapshot ? 'snapshot' : 'none');
-  }, [cookie, isCurrentMonth, pickedMods, snapshots]);
+  }, [hasManualFlow, useOfficial, cookie, isCurrentMonth, pickedMods, snapshots]);
 
   const pickedTotalFlow = useMemo(
-    () => pickedMods.reduce((sum, m) => sum + (flowOf(m.id) ?? 0), 0),
+    () => pickedMods.reduce((sum, m) => sum + flowOf(m.id), 0),
     [pickedMods, flowOf],
   );
-  const monthFlow = Math.max(Number(monthFlowDraft) || 0, pickedTotalFlow);
+
+  const accountTotalFlow = useMemo(() => {
+    const manual = Number(monthFlowDraft);
+    if (Number.isFinite(manual) && manual > 0) return manual;
+    if (summary && summary.totalDiamond > 0) return summary.totalDiamond;
+    return pickedTotalFlow;
+  }, [monthFlowDraft, summary, pickedTotalFlow]);
 
   // 有官方结算单的月份以结算单为准；历史月份手动填了结算单数字也按结算口径
   const hasOfficialSettlement = Boolean(row);
@@ -292,89 +317,160 @@ export function IncomeTab({
 
   const ecoFeeRate = ecoFeeInfo.rate;
 
-  /** 逐个组件算出来，再合并 */
-  const perMod = useMemo(
+  /** 逐个组件算，官方数据可用就走官方公式，否则回退到政策估算 */
+  const perMod: RowCalc[] = useMemo(
     () =>
       pickedMods.map((mod) => {
-        const flow = flowOf(mod.id) ?? 0;
+        const flow = flowOf(mod.id);
+
+        if (useOfficial && summary) {
+          const r = calcOfficialComponentIncome({
+            moduleFlow: flow,
+            summary,
+            settlement: settlementNumbers,
+            fallbackEcoRate: ecoFeeRate,
+          });
+          return {
+            mod,
+            flow,
+            face: r.faceValue,
+            eco: r.ecoFee,
+            ecoRate: r.ecoRate,
+            devShare: r.developerShare,
+            incentive: r.incentive,
+            cash: r.cashIncome,
+            tax: r.tax,
+            taxPercent: r.taxPercent,
+            tech: r.techServiceFee,
+            usage: r.usageFee,
+            net: r.net,
+            rd: r.rd,
+            subsidyPercent: null,
+            mode: 'official' as const,
+          };
+        }
+
         const res = calcModuleIncome({
           moduleFlow: flow,
-          monthTotalFlow: monthFlow,
+          monthTotalFlow: Math.max(accountTotalFlow, flow),
           settlement: settlementNumbers,
           ecoFeeRate,
         });
-        return { mod, flow, res };
+        const est = res.estimate;
+        // 有结算单而没有官方月度数据时（极少见），用结算单口径的折算结果
+        if (res.actual) {
+          const shareOfMonth = accountTotalFlow > 0 ? flow / accountTotalFlow : 0;
+          const income = (Number(settleDraft.income) || 0) * shareOfMonth;
+          const tax = (Number(settleDraft.tax) || 0) * shareOfMonth;
+          const tech = (Number(settleDraft.techServiceFee) || 0) * shareOfMonth;
+          const usage = (Number(settleDraft.totalUsagePrice) || 0) * shareOfMonth;
+          const cash = income - (row?.playPlanIncome ?? 0) * shareOfMonth;
+          const net = Math.max(0, cash - tax - tech - usage);
+          return {
+            mod,
+            flow,
+            face: est.faceValue,
+            eco: est.ecoFee,
+            ecoRate: ecoFeeRate,
+            devShare: cash,
+            incentive: 0,
+            cash,
+            tax,
+            taxPercent: cash > 0 ? tax / cash : 0,
+            tech,
+            usage,
+            net,
+            rd: est.shareTier,
+            subsidyPercent: est.subsidyPercent,
+            mode: 'policy' as const,
+          };
+        }
+        return {
+          mod,
+          flow,
+          face: est.faceValue,
+          eco: est.ecoFee,
+          ecoRate: ecoFeeRate,
+          devShare: est.developerShare,
+          incentive: est.moduleSubsidy,
+          cash: est.developerShare + est.moduleSubsidy,
+          tax: est.tax,
+          taxPercent: est.preTax > 0 ? est.tax / est.preTax : 0,
+          tech: 0,
+          usage: 0,
+          net: est.net,
+          rd: est.shareTier,
+          subsidyPercent: est.subsidyPercent,
+          mode: 'policy' as const,
+        };
       }),
-    [pickedMods, flowOf, monthFlow, settlementNumbers, ecoFeeRate],
+    [
+      pickedMods,
+      flowOf,
+      useOfficial,
+      summary,
+      settlementNumbers,
+      ecoFeeRate,
+      accountTotalFlow,
+      settleDraft,
+      row?.playPlanIncome,
+    ],
   );
 
-  const estimateAgg = useMemo<MergedNumbers>(() => {
-    const agg = emptyMerged();
-    const tiers: number[] = [];
-    const subs: number[] = [];
-    for (const { res } of perMod) {
-      const e = res.estimate;
-      agg.face += e.faceValue;
-      agg.eco += e.ecoFee;
-      agg.developerShare += e.developerShare;
-      agg.moduleSubsidy += e.moduleSubsidy;
-      agg.tax += e.tax;
-      agg.preTax += e.developerShare + e.moduleSubsidy;
-      agg.net += e.net;
-      tiers.push(e.shareTier);
-      subs.push(e.subsidyPercent);
+  const merged: MergedCalc = useMemo(() => {
+    const agg: MergedCalc = {
+      face: 0,
+      eco: 0,
+      ecoRate: ecoFeeRate,
+      devShare: 0,
+      incentive: 0,
+      cash: 0,
+      tax: 0,
+      taxPercent: 0,
+      tech: 0,
+      usage: 0,
+      net: 0,
+      rdList: [],
+      subsidyList: [],
+      mode: 'policy',
+    };
+    for (const item of perMod) {
+      agg.face += item.face;
+      agg.eco += item.eco;
+      agg.devShare += item.devShare;
+      agg.incentive += item.incentive;
+      agg.cash += item.cash;
+      agg.tax += item.tax;
+      agg.tech += item.tech;
+      agg.usage += item.usage;
+      agg.net += item.net;
+      agg.rdList.push(item.rd);
+      if (item.subsidyPercent !== null) agg.subsidyList.push(item.subsidyPercent);
     }
-    agg.taxPercent = INCOME_TAX_RATE;
-    agg.shareTiers = tiers;
-    agg.subsidyPercents = subs;
+    agg.ecoRate = summary?.ecoRate ?? ecoFeeRate;
+    agg.taxPercent = agg.cash > 0 ? agg.tax / agg.cash : 0;
+    agg.mode = perMod.some((p) => p.mode === 'official') ? 'official' : 'policy';
     return agg;
-  }, [perMod]);
+  }, [perMod, summary, ecoFeeRate]);
 
-  const actualAgg = useMemo<MergedNumbers | null>(() => {
-    if (!hasSettlement) return null;
-    const agg = emptyMerged();
-    const tiers: number[] = [];
-    const subs: number[] = [];
-    const income = Number(settleDraft.income) || 0;
-    const taxTotal = Number(settleDraft.tax) || 0;
-    const techTotal = Number(settleDraft.techServiceFee) || 0;
-    const usageTotal = Number(settleDraft.totalUsagePrice) || 0;
-    for (const { flow, res } of perMod) {
-      if (!res.actual) continue;
-      const shareOfMonth = monthFlow > 0 ? flow / monthFlow : 0;
-      const preTax = income * shareOfMonth;
-      const subsidy = res.estimate.moduleSubsidy;
-      const eco = (flow / 100) * (res.actual.reverseEcoFee ?? ecoFeeRate);
-      agg.face += flow / 100;
-      agg.eco += eco;
-      agg.developerShare += preTax - subsidy;
-      agg.moduleSubsidy += subsidy;
-      agg.preTax += preTax;
-      agg.tax += taxTotal * shareOfMonth;
-      agg.techFee += techTotal * shareOfMonth;
-      agg.usageFee += usageTotal * shareOfMonth;
-      agg.net += res.actual.moduleNet;
-      tiers.push(res.estimate.shareTier);
-      subs.push(res.estimate.subsidyPercent);
+  const netRate = merged.face > 0 ? merged.net / merged.face : 0;
+
+  /** 政策估算到手（用于对照，折叠里展示） */
+  const policyEstimateNet = useMemo(() => {
+    let total = 0;
+    for (const p of perMod) {
+      const est = calcModuleIncome({
+        moduleFlow: p.flow,
+        monthTotalFlow: Math.max(accountTotalFlow, p.flow),
+        settlement: settlementNumbers,
+        ecoFeeRate,
+      }).estimate;
+      total += est.net;
     }
-    agg.taxPercent = agg.preTax > 0 ? agg.tax / agg.preTax : 0;
-    agg.shareTiers = tiers;
-    agg.subsidyPercents = subs;
-    return agg;
-  }, [hasSettlement, perMod, settleDraft, monthFlow, ecoFeeRate]);
+    return total;
+  }, [perMod, accountTotalFlow, settlementNumbers, ecoFeeRate]);
 
-  const shown = hasSettlement && actualAgg ? actualAgg : estimateAgg;
-  const netRate = shown.face > 0 ? shown.net / shown.face : 0;
-
-  const reverseEcoFee = useMemo(() => {
-    if (perMod.length === 0) return null;
-    return perMod[0].res.actual?.reverseEcoFee ?? null;
-  }, [perMod]);
-
-  const estNetTotal = estimateAgg.net;
-  const actualNetTotal = actualAgg?.net ?? 0;
-  const compareDiff = actualAgg ? estNetTotal - actualNetTotal : 0;
-  const comparePercent = actualNetTotal > 0 ? compareDiff / actualNetTotal : 0;
+  const officialEcoRate = summary?.ecoRate ?? null;
 
   const pickedNamesLabel = useMemo(
     () => pickedMods.map((m) => `${m.name}-${platformLabelOf(m)}`).join('、'),
@@ -387,66 +483,28 @@ export function IncomeTab({
     day: 'numeric',
   });
 
-  /** 生成结算单文本：单选按单组件口径，多选合并成一张（名称列出每个组件） */
+  /** 生成结算单文本 */
   const statementForSelection = useCallback((): string => {
     if (pickedMods.length === 0) return '';
     const isSingle = pickedMods.length === 1;
     const componentName = isSingle ? pickedMods[0].name : pickedNamesLabel;
     const platformLabel = isSingle ? platformLabelOf(pickedMods[0]) : '';
-    const base = {
-      componentName,
-      platformLabel,
-      monthKey,
-      developerName,
-    };
+    const base = { componentName, platformLabel, monthKey, developerName };
 
-    if (hasSettlement && actualAgg) {
-      const preTax = actualAgg.preTax;
-      const platformCut = Math.max(0, actualAgg.face - actualAgg.eco - preTax);
-      const techFee = platformCut + actualAgg.techFee;
-      const net = Math.max(
-        0,
-        actualAgg.face - actualAgg.eco - techFee - actualAgg.tax - actualAgg.usageFee,
-      );
-      return buildComponentStatement({
-        ...base,
-        totalIncome: actualAgg.face,
-        incomeTax: actualAgg.tax,
-        incomeTaxPercent: actualAgg.taxPercent,
-        techServiceFee: techFee,
-        usageFee: actualAgg.usageFee,
-        ecoFee: actualAgg.eco,
-        net,
-      });
-    }
-
-    const techFee = Math.max(
-      0,
-      estimateAgg.face - estimateAgg.eco - (estimateAgg.developerShare + estimateAgg.moduleSubsidy),
-    );
-    const net = Math.max(
-      0,
-      estimateAgg.face - estimateAgg.eco - techFee - estimateAgg.tax,
-    );
+    const platformCut = Math.max(0, merged.face - merged.eco - merged.cash);
+    const techFee = platformCut + merged.tech;
+    const net = Math.max(0, merged.face - merged.eco - techFee - merged.tax - merged.usage);
     return buildComponentStatement({
       ...base,
-      totalIncome: estimateAgg.face,
-      incomeTax: estimateAgg.tax,
-      incomeTaxPercent: INCOME_TAX_RATE,
+      totalIncome: merged.face,
+      incomeTax: merged.tax,
+      incomeTaxPercent: merged.taxPercent,
       techServiceFee: techFee,
-      usageFee: 0,
-      ecoFee: estimateAgg.eco,
+      usageFee: merged.usage,
+      ecoFee: merged.eco,
       net,
     });
-  }, [
-    pickedMods,
-    pickedNamesLabel,
-    monthKey,
-    developerName,
-    hasSettlement,
-    actualAgg,
-    estimateAgg,
-  ]);
+  }, [pickedMods, pickedNamesLabel, monthKey, developerName, merged]);
 
   const copyStatement = async () => {
     const text = statementForSelection();
@@ -459,26 +517,26 @@ export function IncomeTab({
   const togglePick = (id: string) => {
     setPickedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
-
   const pickAllVisible = () => {
     setPickedIds((prev) => Array.from(new Set([...prev, ...filteredMods.map((m) => m.id)])));
   };
-
   const clearPicked = () => setPickedIds([]);
 
-  const flowStatusText = loading
-    ? `正在拉取需要更新的组件流水${fetchProgress ? `（${fetchProgress.done}/${fetchProgress.total}）` : ''}…`
-    : flowSource === 'api'
-      ? '已自动获取'
+  const flowStatusText = summaryLoading
+    ? '正在获取官方月度数据…'
+    : flowSource === 'official'
+      ? '官方月度数据'
       : flowSource === 'manual'
         ? '已手动修改'
         : flowSource === 'snapshot'
-          ? '用今日累计近似'
-          : cookie
-            ? '未取到，可手填'
-            : '登录后自动获取';
+          ? '用今日累计近似（演示/未登录）'
+          : summaryError
+            ? '官方数据获取失败，按政策估算'
+            : '未取到，可手填';
 
-  const mergedNameCount = pickedMods.length;
+  const showSettledText = hasOfficialSettlement
+    ? `官方已给出结算（${describeSettlementStatus(row?.status ?? '')}）`
+    : null;
 
   return (
     <div className="pref-stack">
@@ -492,18 +550,22 @@ export function IncomeTab({
           <span className="soft-pill">
             {hasOfficialSettlement
               ? `已结算 · ${describeSettlementStatus(row?.status ?? '')}`
-              : isCurrentMonth
-                ? '本月 · 估算'
-                : '历史月份 · 估算'}
+              : useOfficial
+                ? isCurrentMonth
+                  ? '本月 · 官方数据'
+                  : '官方月度数据'
+                : isCurrentMonth
+                  ? '本月 · 估算'
+                  : '历史月份 · 估算'}
           </span>
         </div>
 
         <div className="pref-stack">
           <div className="pref-row">
             <div>
-              <div className="pref-title">组件（可多选，多选自动合并）</div>
+              <div className="pref-title">钻石组件（可多选，多选自动合并）</div>
               <div className="pref-desc">
-                已选 {mergedNameCount} 个 · 搜索后勾选要算的组件，下面合并展示总收益
+                已选 {pickedMods.length} 个 · 只显示钻石组件，搜索后勾选要算的组件
               </div>
             </div>
             <div className="chip-row">
@@ -519,7 +581,7 @@ export function IncomeTab({
           <input
             type="search"
             className="fl-num-input"
-            placeholder="搜索组件名称或 ID…"
+            placeholder="搜索钻石组件名称或 ID…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{ width: '100%' }}
@@ -535,7 +597,7 @@ export function IncomeTab({
           >
             {filteredMods.length === 0 && (
               <div className="pref-desc" style={{ padding: '8px 2px' }}>
-                没有匹配的组件
+                {diamondMods.length === 0 ? '没有钻石组件' : '没有匹配的组件'}
               </div>
             )}
             {filteredMods.map((m) => (
@@ -556,7 +618,7 @@ export function IncomeTab({
                 />
                 <span style={{ flex: 1, fontSize: 13 }}>{m.name}</span>
                 <span className="pref-desc omit" style={{ maxWidth: 120 }}>
-                  {platformLabelOf(m)}
+                  {m.platform === 'pe' ? '手游 PE' : '端游 PC'}
                 </span>
               </label>
             ))}
@@ -572,11 +634,13 @@ export function IncomeTab({
             <div>
               <div className="pref-title">结算月份</div>
               <div className="pref-desc">
-                {hasOfficialSettlement
-                  ? `官方已给出结算（${describeSettlementStatus(row?.status ?? '')}），按结算单折算，不再显示估算`
-                  : isCurrentMonth
-                    ? '本月尚未正式结算，按平台政策估算'
-                    : '该月没有结算单，暂按政策估算'}
+                {showSettledText
+                  ? `${showSettledText}，按平台数据折算`
+                  : summaryError
+                    ? `官方月度数据获取失败：${summaryError}（已回退到政策估算）`
+                    : isCurrentMonth
+                      ? '本月尚未正式结算，按官方当月数据预估'
+                      : '按官方月度数据分析'}
               </div>
             </div>
             <select
@@ -605,10 +669,10 @@ export function IncomeTab({
               <button
                 type="button"
                 className="fl-btn sm"
-                onClick={() => void ensureFlows(true)}
-                disabled={loading}
+                onClick={() => void loadSummary(true)}
+                disabled={summaryLoading}
               >
-                <RefreshCw size={13} className={loading ? 'spin' : ''} />
+                <RefreshCw size={13} className={summaryLoading ? 'spin' : ''} />
                 重新获取
               </button>
               <button
@@ -622,13 +686,13 @@ export function IncomeTab({
             </div>
           </div>
 
-          {loadError && (
+          {!cookie && <div className="pref-desc">登录后才能自动拉流水；也可以点「调整数值」手动填。</div>}
+          {diamondMods.length === 0 && (
             <div className="pref-desc" style={{ color: '#e5484d' }}>
-              {loadError}
+              当前没有钻石付费的组件。
             </div>
           )}
-          {!cookie && <div className="pref-desc">登录后才能自动拉流水；也可以点「调整数值」手动填。</div>}
-          {pickedMods.length === 0 && (
+          {pickedMods.length === 0 && diamondMods.length > 0 && (
             <div className="pref-desc" style={{ color: '#e5484d' }}>
               请至少勾选一个组件。
             </div>
@@ -647,7 +711,7 @@ export function IncomeTab({
           </div>
           <div className="pref-stack">
             <div className="pref-row">
-              <span className="pref-desc">全站当月总流水（钻石，决定补贴与激励档位）</span>
+              <span className="pref-desc">账号当月钻石总流水（决定分成比例 Rd 与生态费率）</span>
               <input
                 type="number"
                 min={0}
@@ -671,10 +735,9 @@ export function IncomeTab({
                   min={0}
                   className="fl-num-input tabular"
                   style={{ width: 150 }}
-                  value={String(flowOf(m.id) ?? 0)}
+                  value={String(flowOf(m.id))}
                   onChange={(e) => {
-                    flowCacheRef.current[`${monthKey}|${m.id}`] = Number(e.target.value) || 0;
-                    setFlowSource('manual');
+                    overrideRef.current[`${monthKey}|${m.id}`] = Number(e.target.value) || 0;
                     bumpFlow();
                   }}
                 />
@@ -712,167 +775,119 @@ export function IncomeTab({
         </section>
       )}
 
-      {/* 3. 未结算月份：政策估算（与折算到手同一套展示） */}
-      {!hasSettlement && (
-        <section className="fl-card">
-          <div className="fl-card-head">
-            <span className="fl-card-label">
-              <TrendingUp size={15} />
-              {isCurrentMonth ? '本月预估到手' : '政策估算到手'}
+      {/* 3. 折算结果（统一展示：官方口径优先，没有官方数据才走政策估算） */}
+      <section className="fl-card">
+        <div className="fl-card-head">
+          <span className="fl-card-label">
+            <Scale size={15} />
+            {hasSettlement ? `${monthKey} 折算到手` : isCurrentMonth ? '本月预估到手' : '月度到手'}
+          </span>
+          <span className="soft-pill primary tabular">到手率 {formatPercent(netRate, 2)}</span>
+        </div>
+
+        <div className="pref-stack">
+          <div className="pref-row">
+            <span className="pref-desc">
+              流水面额（{pickedTotalFlow.toLocaleString('zh-CN')} 钻石 ÷ 100）
             </span>
-            <span className="soft-pill primary tabular">到手率 {formatPercent(netRate, 2)}</span>
-          </div>
-
-          <div className="pref-stack">
-            <div className="pref-row">
-              <span className="pref-desc">
-                流水面额（{pickedTotalFlow.toLocaleString('zh-CN')} 钻石 ÷ 100）
-              </span>
-              <span className="tabular" style={{ fontWeight: 700 }}>
-                ¥{formatYuan(shown.face)}
-              </span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">① 生态费 {formatPercent(ecoFeeRate, 1)}</span>
-              <span className="tabular">−¥{formatYuan(shown.eco)}</span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">
-                ② 分成 {joinPercents(shown.shareTiers, 1)} + 返还补贴{' '}
-                {joinPercents(shown.subsidyPercents, 0)}
-              </span>
-              <span className="tabular">= ¥{formatYuan(shown.developerShare)}</span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">③ 作品激励（本组件）</span>
-              <span className="tabular">+¥{formatYuan(shown.moduleSubsidy, 0)}</span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">④ 劳务报酬税（{formatPercent(shown.taxPercent, 0)}）</span>
-              <span className="tabular">−¥{formatYuan(shown.tax)}</span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">⑤ 技术服务费</span>
-              <span className="tabular">−¥{formatYuan(shown.techFee)}</span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">⑥ 资源使用费</span>
-              <span className="tabular">−¥{formatYuan(shown.usageFee)}</span>
-            </div>
-            <div
-              className="pref-row"
-              style={{ borderTop: '1px solid var(--border, rgba(127,127,127,.18))', paddingTop: 8 }}
-            >
-              <span className="pref-title">预计到手</span>
-              <span className="tabular" style={{ fontWeight: 800, color: 'var(--primary)' }}>
-                ¥{formatYuan(shown.net)}
-              </span>
-            </div>
-            {estimateAgg.moduleSubsidy > 0 && (
-              <div className="pref-desc">
-                作品激励合计 ¥{formatYuan(estimateAgg.moduleSubsidy, 0)}
-                {pickedMods.length > 1 ? '（按各组件档位合计）' : ''}
-              </div>
-            )}
-            {monthFlow === pickedTotalFlow && pickedTotalFlow > 0 && (
-              <div className="pref-desc">
-                提示：全站当月流水目前等于已选组件流水合计，返还补贴档位可能偏高。填上真实的全站流水会更准（可在「调整数值」里改）。
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* 4. 已结算月份：按结算单折算（不显示估算，但展示行与估算一致） */}
-      {hasSettlement && actualAgg && (
-        <section className="fl-card">
-          <div className="fl-card-head">
-            <span className="fl-card-label">
-              <Scale size={15} />
-              {monthKey} 折算到手
+            <span className="tabular" style={{ fontWeight: 700 }}>
+              ¥{formatYuan(merged.face)}
             </span>
-            <span className="soft-pill primary tabular">到手率 {formatPercent(netRate, 2)}</span>
+          </div>
+          <div className="pref-row">
+            <span className="pref-desc">① 生态费 {formatPercent(merged.ecoRate, 2)}</span>
+            <span className="tabular">−¥{formatYuan(merged.eco)}</span>
+          </div>
+          <div className="pref-row">
+            <span className="pref-desc">
+              ② 开发者分成 {formatPercent(merged.rdList[0] ?? 0.5, 1)}
+              {merged.rdList.length > 1 ? `（${joinNumberList(merged.rdList, 1)}）` : ''}
+              {merged.mode === 'policy' && merged.subsidyList.length > 0
+                ? ` + 返还补贴 ${joinNumberList(merged.subsidyList, 0)}`
+                : ''}
+            </span>
+            <span className="tabular">= ¥{formatYuan(merged.devShare)}</span>
+          </div>
+          <div className="pref-row">
+            <span className="pref-desc">③ 优惠津贴（激励）</span>
+            <span className="tabular">+¥{formatYuan(merged.incentive)}</span>
+          </div>
+          <div className="pref-row">
+            <span className="pref-desc">④ 劳务报酬税（{formatPercent(merged.taxPercent, 2)}）</span>
+            <span className="tabular">−¥{formatYuan(merged.tax)}</span>
+          </div>
+          <div className="pref-row">
+            <span className="pref-desc">⑤ 技术服务费</span>
+            <span className="tabular">−¥{formatYuan(merged.tech)}</span>
+          </div>
+          <div className="pref-row">
+            <span className="pref-desc">⑥ 资源使用费（扣款）</span>
+            <span className="tabular">−¥{formatYuan(merged.usage)}</span>
+          </div>
+          <div
+            className="pref-row"
+            style={{ borderTop: '1px solid var(--border, rgba(127,127,127,.18))', paddingTop: 8 }}
+          >
+            <span className="pref-title">{hasSettlement ? '实际到手' : '预计到手'}</span>
+            <span className="tabular" style={{ fontWeight: 800, color: 'var(--primary)' }}>
+              ¥{formatYuan(merged.net)}
+            </span>
           </div>
 
-          <div className="pref-stack">
-            <div className="pref-row">
-              <span className="pref-desc">
-                流水面额（{pickedTotalFlow.toLocaleString('zh-CN')} 钻石 ÷ 100）
-              </span>
-              <span className="tabular" style={{ fontWeight: 700 }}>
-                ¥{formatYuan(shown.face)}
-              </span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">
-                ① 生态费（反推）{reverseEcoFee === null ? '—' : formatPercent(reverseEcoFee, 2)}
-              </span>
-              <span className="tabular">−¥{formatYuan(shown.eco)}</span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">
-                ② 分成 {joinPercents(shown.shareTiers, 1)} + 返还补贴{' '}
-                {joinPercents(shown.subsidyPercents, 0)}
-              </span>
-              <span className="tabular">= ¥{formatYuan(shown.developerShare)}</span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">③ 作品激励（本组件）</span>
-              <span className="tabular">+¥{formatYuan(shown.moduleSubsidy, 0)}</span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">④ 劳务报酬税（{formatPercent(shown.taxPercent, 2)}）</span>
-              <span className="tabular">−¥{formatYuan(shown.tax)}</span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">⑤ 技术服务费</span>
-              <span className="tabular">−¥{formatYuan(shown.techFee)}</span>
-            </div>
-            <div className="pref-row">
-              <span className="pref-desc">⑥ 资源使用费</span>
-              <span className="tabular">−¥{formatYuan(shown.usageFee)}</span>
-            </div>
-            <div
-              className="pref-row"
-              style={{ borderTop: '1px solid var(--border, rgba(127,127,127,.18))', paddingTop: 8 }}
-            >
-              <span className="pref-title">实际到手</span>
-              <span className="tabular" style={{ fontWeight: 800, color: 'var(--primary)' }}>
-                ¥{formatYuan(shown.net)}
-              </span>
-            </div>
-
-            <details className="pref-fold">
-              <summary>口径明细（反推生态费率 / 政策估算对比）</summary>
-              <div className="pref-stack" style={{ marginTop: 8 }}>
-                <div className="pref-row">
-                  <span className="pref-desc">反推平台实际生态费率</span>
-                  <span className="tabular">
-                    {reverseEcoFee === null ? '数据不足' : formatPercent(reverseEcoFee, 2)}
-                  </span>
-                </div>
-                <div className="pref-row">
-                  <span className="pref-desc">
-                    政策估算到手（对照，{pickedMods.length > 1 ? '已选合计' : '本组件'}）
-                  </span>
-                  <span className="tabular">¥{formatYuan(estNetTotal)}</span>
-                </div>
-                <div className="pref-desc">
-                  与政策估算相比：{compareDiff >= 0 ? '估算高估' : '估算低估'} ¥
-                  {formatYuan(Math.abs(compareDiff))}（{formatPercent(Math.abs(comparePercent), 1)}）
-                </div>
-                <div className="pref-desc">
-                  整月结算单到手 ¥{formatYuan(actualNetTotal)} ÷ 整月面额 ¥
-                  {formatYuan(monthFlow / 100)} = 整月到手率{' '}
-                  {monthFlow > 0 ? formatPercent(actualNetTotal / (monthFlow / 100), 2) : '—'}
-                </div>
+          <details className="pref-fold">
+            <summary>口径明细（反推生态费率 / 政策估算对比）</summary>
+            <div className="pref-stack" style={{ marginTop: 8 }}>
+              <div className="pref-row">
+                <span className="pref-desc">反推平台实际生态费率</span>
+                <span className="tabular">
+                  {officialEcoRate === null ? '数据不足' : formatPercent(officialEcoRate, 2)}
+                </span>
               </div>
-            </details>
-          </div>
-        </section>
-      )}
+              {summary && (
+                <>
+                  <div className="pref-row">
+                    <span className="pref-desc">
+                      账号钻石总流水 / 单作品最高（决定 Rd = {formatPercent(summary.rd, 1)}）
+                    </span>
+                    <span className="tabular">
+                      {summary.totalDiamond.toLocaleString('zh-CN')} /{' '}
+                      {summary.maxSingleDiamond.toLocaleString('zh-CN')}
+                    </span>
+                  </div>
+                  <div className="pref-row">
+                    <span className="pref-desc">账号开发者分成合计（钻石）</span>
+                    <span className="tabular">
+                      {summary.developerShare.toLocaleString('zh-CN')}
+                    </span>
+                  </div>
+                  {summary.incentiveIncome > 0 && (
+                    <div className="pref-row">
+                      <span className="pref-desc">账号优惠津贴合计（钻石）</span>
+                      <span className="tabular">
+                        {summary.incentiveIncome.toLocaleString('zh-CN')}
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+              <div className="pref-row">
+                <span className="pref-desc">政策估算到手（对照）</span>
+                <span className="tabular">¥{formatYuan(policyEstimateNet)}</span>
+              </div>
+              <div className="pref-desc">
+                与政策估算相比：{policyEstimateNet >= merged.net ? '估算高估' : '估算低估'} ¥
+                {formatYuan(Math.abs(policyEstimateNet - merged.net))}（
+                {merged.net > 0
+                  ? formatPercent(Math.abs(policyEstimateNet - merged.net) / merged.net, 1)
+                  : '—'}
+                ）
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
 
-      {/* 5. 折算方式汇总 + 一键复制 */}
+      {/* 4. 折算方式汇总 + 一键复制 */}
       <section className="fl-card">
         <div className="fl-card-head">
           <span className="fl-card-label">
@@ -892,28 +907,31 @@ export function IncomeTab({
           </div>
         </div>
         <div className="pref-desc" style={{ lineHeight: 1.9 }}>
-          {hasSettlement && actualAgg ? (
+          {merged.mode === 'official' && summary ? (
             <>
-              <strong>{monthKey}</strong>：按官方结算单，不重新套公式 —— 整月到手 ¥
-              {formatYuan(actualNetTotal)} ÷ 整月面额 ¥{formatYuan(monthFlow / 100)} = 到手率{' '}
-              {monthFlow > 0 ? formatPercent(actualNetTotal / (monthFlow / 100), 2) : '—'}；已选{' '}
-              {pickedMods.length} 个组件占整月流水{' '}
-              {monthFlow > 0 ? formatPercent(pickedTotalFlow / monthFlow, 1) : '—'} →{' '}
-              <strong>折算到手 ¥{formatYuan(actualAgg.net)}</strong>
+              <strong>{monthKey}（官方月度数据）</strong>：账号流水{' '}
+              {summary.totalDiamond.toLocaleString('zh-CN')} 钻石（面额 ¥
+              {formatYuan(diamondsToYuan(summary.totalDiamond))}）→ 生态费{' '}
+              {formatPercent(merged.ecoRate, 2)}（−¥{formatYuan(merged.eco)}）→ 开发者分成{' '}
+              {formatPercent(summary.rd, 1)} = ¥{formatYuan(merged.devShare)} → 优惠津贴 ¥
+              {formatYuan(merged.incentive)} → 扣劳务税 ¥{formatYuan(merged.tax)} → 扣技术服务费 ¥
+              {formatYuan(merged.tech)} → 扣资源使用费 ¥{formatYuan(merged.usage)} →
+              <strong>到手 ¥{formatYuan(merged.net)}</strong>
               <br />
             </>
           ) : (
             <>
-              <strong>{isCurrentMonth ? '本月' : monthKey}（估算）</strong>：流水{' '}
+              <strong>{isCurrentMonth ? '本月' : monthKey}（政策估算）</strong>：流水{' '}
               {pickedTotalFlow.toLocaleString('zh-CN')} 钻石（面额 ¥
               {formatYuan(diamondsToYuan(pickedTotalFlow))}）→ 生态费{' '}
-              {formatPercent(ecoFeeRate, 1)}（−¥{formatYuan(estimateAgg.eco)}）→ 分成{' '}
-              {joinPercents(estimateAgg.shareTiers, 1)}
-              （含返还补贴 {joinPercents(estimateAgg.subsidyPercents, 0)}）= ¥
-              {formatYuan(estimateAgg.developerShare)} → 加作品激励 ¥
-              {formatYuan(estimateAgg.moduleSubsidy, 0)} → 扣劳务税 ¥
-              {formatYuan(estimateAgg.tax)} →
-              <strong>预计到手 ¥{formatYuan(estimateAgg.net)}</strong>
+              {formatPercent(merged.ecoRate, 2)}（−¥{formatYuan(merged.eco)}）→ 分成{' '}
+              {joinNumberList(merged.rdList, 1)}
+              {merged.subsidyList.length > 0
+                ? `（含返还补贴 ${joinNumberList(merged.subsidyList, 0)}）`
+                : ''}
+              = ¥{formatYuan(merged.devShare)} → 加优惠津贴/激励 ¥
+              {formatYuan(merged.incentive)} → 扣劳务税 ¥{formatYuan(merged.tax)} →
+              <strong>到手 ¥{formatYuan(merged.net)}</strong>
               <br />
             </>
           )}
@@ -923,21 +941,24 @@ export function IncomeTab({
             <summary>计算口径说明（抽成 / 税收版本 2026-01）</summary>
             <div className="pref-stack" style={{ marginTop: 8 }}>
               <div className="pref-desc">
-                · 个人所得税：网易代扣没有起征线，不再按「800 元免征 / (x−800)×20%」算，
-                预估直接按 {formatPercent(INCOME_TAX_RATE, 0)} 计入；年末汇算时多扣的部分会退回，
-                这里不建模退税。
-              </div>
-              <div className="pref-desc">· 当前抽成 / 税收口径版本：2026-01。</div>
-              <div className="pref-desc">
-                · 生态费：默认 30%；有 2026-01 起的历史结算单时用逐月逆推值（当前{' '}
-                {formatPercent(ecoFeeRate, 1)}）。
+                · 分成比例 Rd：单作品最高钻石 ≥ 1000 万 → 55%；≥ 100 万 → 52.5%；否则 50%。
               </div>
               <div className="pref-desc">
-                · 分成：50% / 52.5% / 55%，按单作品当月流水落档；返还补贴按全站当月总流水落档；
-                作品激励按档位发放；全站流水激励不计入单个组件。
+                · 生态费率 e = 1 − 开发者分成 ÷（钻石总流水 × Rd）；页面上的「反推平台实际生态费率」就是它。
               </div>
               <div className="pref-desc">
-                · 多选组件时按各组件分别计算后合并展示；已结算月份以平台结算单为准。
+                · 开发者分成 = 钻石总流水 × (1 − e) × Rd；组件 i 的分成 ≈（组件 i 钻石流水 ÷ 账号总流水）×
+                账号开发者分成总额。
+              </div>
+              <div className="pref-desc">
+                · 现金收益 = 开发者分成 ÷ 100 + 优惠津贴；个税：≤800 为 0，800~4000 按 (现金收益 −
+                800) × 20%，≥4000 按 16%；实际收益 = 现金收益 − 个税 − 技术服务费 − 扣款。
+              </div>
+              <div className="pref-desc">
+                · 已结算月份的技术服务费、资源使用费、个税按结算单整月数字 × 组件流水占比折算。
+              </div>
+              <div className="pref-desc">
+                · 当前抽成 / 税收口径版本：2026-01；数据来自官方「数据分析 → 月度汇总」接口。
               </div>
             </div>
           </details>

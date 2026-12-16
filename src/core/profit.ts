@@ -275,19 +275,22 @@ export function allocateModuleSubsidy(
 /** 抽成 / 税收口径版本（口径有调整就改这个日期） */
 export const TAX_POLICY_VERSION = '2026-01';
 
-/** 网易代扣个税的预估比例：没有起征线，直接按 16% 计入 */
+/** 高额档位的预估税率：现金收益 × 80% × 20% = 16% */
 export const INCOME_TAX_RATE = 0.16;
 
 /**
  * 劳务报酬个人所得税（预估用；出账后以结算单 `tax` 为准）。
  *
- * 网易代扣没有起征线：不再套「< 800 免征 / 800~4000 (x−800)×20%」的
- * 劳务报酬表，直接按 16% 计入；年末汇算时多扣的部分会退回来，这里不建模退税。
- * 口径版本见 TAX_POLICY_VERSION。
+ * 官方口径（2026-01）：
+ * - 现金收益 ≤ 800：0
+ * - 800 < 现金收益 < 4000：(现金收益 − 800) × 20%
+ * - 现金收益 ≥ 4000：现金收益 × 80% × 20% = 16%
  */
 export function incomeTaxOf(preTaxYuan: number): number {
   const p = Math.max(0, num(preTaxYuan));
-  return p * INCOME_TAX_RATE;
+  if (p <= 800) return 0;
+  if (p < 4000) return (p - 800) * 0.2;
+  return p * 0.8 * 0.2;
 }
 
 /** 结算单到手：income − tax − 技术服务费 − 使用费。 */
