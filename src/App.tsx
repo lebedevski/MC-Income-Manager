@@ -893,23 +893,26 @@ export function App() {
         setSettlementChecking(false);
       }
     },
-    [cookie, profile, showToast, handleCookieRefreshed],
+    [showToast, handleCookieRefreshed],
   );
 
+  /** 是否已用真实账号登录（cookie 每次响应都会轮换，不能用它当 effect 依赖） */
+  const loggedIn = Boolean(cookie && profile && !profile.isDemo);
+
   useEffect(() => {
-    if (!settings.settlementWatch || !cookie || !profile || profile.isDemo) return;
+    if (!settings.settlementWatch || !loggedIn) return;
     void checkSettlement(false);
     // 结算窗口（每月 8~20 日）半小时查一次，其它时间 3 小时查一次，够用又不折腾接口
     const minutes = isInSettlementWindow() ? 30 : 180;
     const timer = window.setInterval(() => void checkSettlement(false), minutes * 60_000);
     return () => window.clearInterval(timer);
-  }, [settings.settlementWatch, cookie, profile, checkSettlement]);
+  }, [settings.settlementWatch, loggedIn, checkSettlement]);
 
   // 登录后静默拉一次结算单：用来逆推历史生态费率（不弹提醒、不响铃）
   useEffect(() => {
-    if (!cookie || !profile || profile.isDemo) return;
+    if (!loggedIn) return;
     void checkSettlement(false);
-  }, [cookie, profile, checkSettlement]);
+  }, [loggedIn, checkSettlement]);
 
   const handleOpenSettlementPage = useCallback(() => {
     void platformOpenExternal(SETTLEMENT_PAGE_URL);

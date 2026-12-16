@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { RuntimePlatform } from '../types';
-import { loadCookieHeader, replaceCookieInHeader } from './storage';
+import { loadCookieHeader, loadSavedCookie, replaceCookieInHeader } from './storage';
 
 export interface DingNativePlugin {
   speak(options: { text: string; rate: number; volume: number }): Promise<void>;
@@ -257,10 +257,12 @@ export async function platformGetWebviewCookies(url = 'https://mcdev.webapp.163.
  */
 async function buildCookieHeader(cookieValue: string): Promise<string> {
   const saved = loadCookieHeader();
+  // 平台每次响应都会轮换 NTES_SESS，旧值随即失效：一律用本地最新的会话
+  const latestSession = loadSavedCookie() || cookieValue;
   let header =
     saved && saved.includes('NTES_SESS=')
-      ? replaceCookieInHeader(saved, 'NTES_SESS', cookieValue)
-      : `NTES_SESS=${cookieValue}`;
+      ? replaceCookieInHeader(saved, 'NTES_SESS', latestSession)
+      : `NTES_SESS=${latestSession}`;
 
   if (/(?:^|;\s*)(P_INFO|S_INFO)=/.test(header)) return header;
 
@@ -277,11 +279,33 @@ async function buildCookieHeader(cookieValue: string): Promise<string> {
   }
   return header;
 }
-export async function platformHttpGet(
+// 平台的 NTES_SESS 每次响应都会轮换（旧值随后失效）。并发请求会拿着同一个旧 cookie
+// 互相打架，导致部分请求 no_login、界面以为是登录失效甚至反复重试 —— 这里把所有
+// 接口请求串行化：一次只发一个，拿到 Set-Cookie 更新后再发下一个。
+let neteaseRequestQueue: Promise<unknown> = Promise.resolve();
+function enqueueNeteaseRequest<T>(task: () => Promise<T>): Promise<T> {
+  const run = neteaseRequestQueue.then(task, task);
+  neteaseRequestQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+export function platformHttpGet(
   baseUrl: string,
   pathWithQuery: string,
   cookieValue: string,
-): Promise<NativeHttpResponse> {  const runtime = detectRuntimePlatform();
+): Promise<NativeHttpResponse> {
+  return enqueueNeteaseRequest(() => platformHttpGetNow(baseUrl, pathWithQuery, cookieValue));
+}
+
+async function platformHttpGetNow(
+  baseUrl: string,
+  pathWithQuery: string,
+  cookieValue: string,
+): Promise<NativeHttpResponse> {
+  const runtime = detectRuntimePlatform();
   const fullUrl = `${baseUrl.replace(/\/$/, '')}${pathWithQuery.startsWith('/') ? '' : '/'}${pathWithQuery}`;
 
   if (runtime === 'tauri') {

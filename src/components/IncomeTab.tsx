@@ -136,9 +136,13 @@ export function IncomeTab({
 
   // 官方月度汇总数据（来自 data_analysis/month_detail 系列接口）
   const [summary, setSummary] = useState<OfficialMonthSummary | null>(null);
+
+  /** 只认当前月份的汇总：切月份时旧的 summary 先不用，避免拿上个月流水算这个月 */
+  const activeSummary = summary && summary.month === monthKey ? summary : null;
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const summaryKeyRef = useRef('');
+  const summaryInFlightRef = useRef('');
 
   const [flowSource, setFlowSource] = useState<'official' | 'snapshot' | 'manual' | 'none'>('none');
   const [copyHint, setCopyHint] = useState('');
@@ -213,8 +217,9 @@ export function IncomeTab({
       summaryKeyRef.current = '';
       return;
     }
-    if (!force && summaryKeyRef.current === month) return;
+    if (!force && (summaryKeyRef.current === month || summaryInFlightRef.current === month)) return;
 
+    summaryInFlightRef.current = month;
     setSummaryLoading(true);
     setSummaryError(null);
     try {
@@ -229,6 +234,7 @@ export function IncomeTab({
       summaryKeyRef.current = '';
       setSummaryError(err instanceof Error ? err.message : '获取官方月度数据失败');
     } finally {
+      if (summaryInFlightRef.current === month) summaryInFlightRef.current = '';
       if (monthKeyRef.current === month) setSummaryLoading(false);
     }
   }, []);
@@ -244,11 +250,11 @@ export function IncomeTab({
 
   const officialRowByIid = useMemo(() => {
     const map = new Map<string, number>();
-    for (const r of summary?.rows ?? []) map.set(r.iid, r.totalDiamond);
+    for (const r of activeSummary?.rows ?? []) map.set(r.iid, r.totalDiamond);
     return map;
-  }, [summary]);
+  }, [activeSummary]);
 
-  const useOfficial = Boolean(summary && summary.rows.length > 0);
+  const useOfficial = Boolean(activeSummary && activeSummary.rows.length > 0);
 
   /** 某个组件当月流水：手动 > 官方月度数据 > 本月今日累计（演示/未登录兜底）> 0 */
   const flowOf = useCallback(
@@ -289,9 +295,9 @@ export function IncomeTab({
   const accountTotalFlow = useMemo(() => {
     const manual = Number(monthFlowDraft);
     if (Number.isFinite(manual) && manual > 0) return manual;
-    if (summary && summary.totalDiamond > 0) return summary.totalDiamond;
+    if (activeSummary && activeSummary.totalDiamond > 0) return activeSummary.totalDiamond;
     return pickedTotalFlow;
-  }, [monthFlowDraft, summary, pickedTotalFlow]);
+  }, [monthFlowDraft, activeSummary, pickedTotalFlow]);
 
   // 有官方结算单的月份以结算单为准；历史月份手动填了结算单数字也按结算口径
   const hasOfficialSettlement = Boolean(row);
@@ -333,10 +339,10 @@ export function IncomeTab({
 
   /** 组件占比的分母：官方月度总流水 > 结算单 total_diamond > 手填全站流水 */
   const shareDenominator = useMemo(() => {
-    if (summary && summary.totalDiamond > 0) return summary.totalDiamond;
+    if (activeSummary && activeSummary.totalDiamond > 0) return activeSummary.totalDiamond;
     if (settledFields && settledFields.totalDiamond > 0) return settledFields.totalDiamond;
     return accountTotalFlow;
-  }, [summary, settledFields, accountTotalFlow]);
+  }, [activeSummary, settledFields, accountTotalFlow]);
 
   /** 逐个组件算：结算月份按结算单字段分摊，未结算按官方月度流水 + Rd + 生态费率估算 */
   const perMod: RowCalc[] = useMemo(
@@ -354,7 +360,7 @@ export function IncomeTab({
           const rd =
             settledFields.sharableFlow > 0 && settledFields.developerShare > 0
               ? settledFields.developerShare / settledFields.sharableFlow
-              : summary?.rd ?? 0.5;
+              : activeSummary?.rd ?? 0.5;
           const cashTotal = Number(settleDraft.income) || 0;
           const incentiveTotal = settledFields.incentiveIncome;
           const devShare = Math.max(0, cashTotal - incentiveTotal) * share;
@@ -385,9 +391,9 @@ export function IncomeTab({
           };
         }
 
-        if (useOfficial && summary) {
+        if (useOfficial && activeSummary) {
           // ---- 未结算（如本月）：官方月度总流水 + 官方 Rd + 已结算月份的生态费率 ----
-          const rd = summary.rd;
+          const rd = activeSummary.rd;
           const e = ecoFeeRate;
           const devShare = face * (1 - e) * rd;
           const incentive = flow * incentivePerDiamond;
@@ -446,7 +452,7 @@ export function IncomeTab({
       pickedMods,
       flowOf,
       useOfficial,
-      summary,
+      activeSummary,
       settledFields,
       shareDenominator,
       incentivePerDiamond,
@@ -513,7 +519,7 @@ export function IncomeTab({
     return total;
   }, [perMod, accountTotalFlow, settlementNumbers, ecoFeeRate]);
 
-  const officialEcoRate = summary?.ecoRate ?? null;
+  const officialEcoRate = activeSummary?.ecoRate ?? null;
 
   const pickedNamesLabel = useMemo(
     () => pickedMods.map((m) => `${m.name}-${platformLabelOf(m)}`).join('、'),
@@ -885,28 +891,28 @@ export function IncomeTab({
                   {officialEcoRate === null ? '数据不足' : formatPercent(officialEcoRate, 2)}
                 </span>
               </div>
-              {summary && (
+              {activeSummary && (
                 <>
                   <div className="pref-row">
                     <span className="pref-desc">
-                      账号钻石总流水 / 单作品最高（决定 Rd = {formatPercent(summary.rd, 1)}）
+                      账号钻石总流水 / 单作品最高（决定 Rd = {formatPercent(activeSummary.rd, 1)}）
                     </span>
                     <span className="tabular">
-                      {summary.totalDiamond.toLocaleString('zh-CN')} /{' '}
-                      {summary.maxSingleDiamond.toLocaleString('zh-CN')}
+                      {activeSummary.totalDiamond.toLocaleString('zh-CN')} /{' '}
+                      {activeSummary.maxSingleDiamond.toLocaleString('zh-CN')}
                     </span>
                   </div>
                   <div className="pref-row">
                     <span className="pref-desc">账号开发者分成合计（钻石）</span>
                     <span className="tabular">
-                      {summary.developerShare.toLocaleString('zh-CN')}
+                      {activeSummary.developerShare.toLocaleString('zh-CN')}
                     </span>
                   </div>
-                  {summary.incentiveIncome > 0 && (
+                  {activeSummary.incentiveIncome > 0 && (
                     <div className="pref-row">
                       <span className="pref-desc">账号优惠津贴合计（钻石）</span>
                       <span className="tabular">
-                        {summary.incentiveIncome.toLocaleString('zh-CN')}
+                        {activeSummary.incentiveIncome.toLocaleString('zh-CN')}
                       </span>
                     </div>
                   )}
@@ -949,13 +955,13 @@ export function IncomeTab({
           </div>
         </div>
         <div className="pref-desc" style={{ lineHeight: 1.9 }}>
-          {(merged.mode === 'official' || merged.mode === 'estimate') && summary ? (
+          {(merged.mode === 'official' || merged.mode === 'estimate') && activeSummary ? (
             <>
               <strong>{monthKey}（{merged.mode === 'official' ? '官方结算单' : '官方流水 + 估算'}）</strong>：账号流水{' '}
-              {summary.totalDiamond.toLocaleString('zh-CN')} 钻石（面额 ¥
-              {formatYuan(diamondsToYuan(summary.totalDiamond))}）→ 生态费{' '}
+              {activeSummary.totalDiamond.toLocaleString('zh-CN')} 钻石（面额 ¥
+              {formatYuan(diamondsToYuan(activeSummary.totalDiamond))}）→ 生态费{' '}
               {formatPercent(merged.ecoRate, 2)}（−¥{formatYuan(merged.eco)}）→ 开发者分成{' '}
-              {formatPercent(summary.rd, 1)} = ¥{formatYuan(merged.devShare)} → 优惠津贴 ¥
+              {formatPercent(activeSummary.rd, 1)} = ¥{formatYuan(merged.devShare)} → 优惠津贴 ¥
               {formatYuan(merged.incentive)} → 扣劳务税 ¥{formatYuan(merged.tax)} → 扣技术服务费 ¥
               {formatYuan(merged.tech)} → 扣资源使用费 ¥{formatYuan(merged.usage)} →
               <strong>到手 ¥{formatYuan(merged.net)}</strong>
