@@ -800,8 +800,7 @@ export function IncomeTab({
           </div>
           <div className="pref-row">
             <span className="pref-desc">
-              ② 开发者分成 {formatPercent(merged.rdList[0] ?? 0.5, 1)}
-              {merged.rdList.length > 1 ? `（${joinNumberList(merged.rdList, 1)}）` : ''}
+              ② 开发者分成 {joinNumberList(merged.rdList, 1)}
               {merged.mode === 'policy' && merged.subsidyList.length > 0
                 ? ` + 返还补贴 ${joinNumberList(merged.subsidyList, 0)}`
                 : ''}
