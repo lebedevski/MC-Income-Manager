@@ -433,6 +433,14 @@ interface RawIncomeRow {
   total_diamond?: string | number;
   /** 畅玩计划收益（元） */
   play_plan_income?: string | number;
+  /** 开发者分成（钻石） */
+  developer_share?: string | number;
+  /** 可分成流水（钻石） */
+  sharable_flow?: string | number;
+  /** 平台生态费用（渠道及 IP 成本，钻石） */
+  channel_ip_cost?: string | number;
+  /** 优惠津贴（元） */
+  incentive_income?: string | number;
 }
 
 interface RawIncomeList {
@@ -463,6 +471,14 @@ export interface SettlementRow {
   totalUsagePrice: number;
   /** 畅玩计划收益（元） */
   playPlanIncome: number;
+  /** 开发者分成（钻石） */
+  developerShare: number;
+  /** 可分成流水（钻石） */
+  sharableFlow: number;
+  /** 平台生态费用 / 渠道及 IP 成本（钻石） */
+  channelIpCost: number;
+  /** 优惠津贴（元） */
+  incentiveIncome: number;
 }
 
 function toNumber(value: string | number | undefined): number {
@@ -498,6 +514,10 @@ export async function fetchSettlementRows(
     techServiceFee: toNumber(row.tech_service_fee),
     totalUsagePrice: toNumber(row.total_usage_price),
     playPlanIncome: toNumber(row.play_plan_income),
+    developerShare: toNumber(row.developer_share),
+    sharableFlow: toNumber(row.sharable_flow),
+    channelIpCost: toNumber(row.channel_ip_cost),
+    incentiveIncome: toNumber(row.incentive_income),
   }));
 }
 

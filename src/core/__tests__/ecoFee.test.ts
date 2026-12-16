@@ -16,6 +16,10 @@ function row(partial: Partial<SettlementRow>): SettlementRow {
     techServiceFee: 0,
     totalUsagePrice: 0,
     playPlanIncome: 0,
+    developerShare: 0,
+    sharableFlow: 0,
+    channelIpCost: 0,
+    incentiveIncome: 0,
     ...partial,
   };
 }
@@ -51,6 +55,24 @@ describe('ecoFee: 从历史结算单逆推生态费率', () => {
     expect(derived.months).toEqual(['2026-01']);
     expect(derived.rate).toBeCloseTo(0.2, 3);
     expect(derived.samples.length).toBe(3);
+  });
+
+  it('官方结算单字段：e = 1 − 开发者分成 ÷ (钻石总流水 × Rd)', () => {
+    // Rd = developer_share / sharable_flow = 0.5；开发者分成 14151.42，钻石总流水 43600 → e = 1 − 14151.42 / 21800
+    const r = row({
+      month: '2026-11',
+      totalDiamond: 43600,
+      developerShare: 14151.42,
+      sharableFlow: 28302.83,
+      channelIpCost: 15297.17,
+      income: 285.04,
+      incentiveIncome: 143.54,
+    });
+    const single = deriveEcoFeeRateForMonth(r);
+    expect(single.rate).not.toBeNull();
+    expect(single.rate!).toBeCloseTo(1 - 14151.42 / (43600 * 0.5), 4);
+    expect(single.rate!).toBeGreaterThan(0.3);
+    expect(single.rate!).toBeLessThan(0.4);
   });
 
   it('流水或收入为 0 的月份不参与逆推', () => {

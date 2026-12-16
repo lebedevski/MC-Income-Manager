@@ -24,6 +24,10 @@ function row(partial: Partial<SettlementRow>): SettlementRow {
     techServiceFee: 0,
     totalUsagePrice: 0,
     playPlanIncome: 0,
+    developerShare: 0,
+    sharableFlow: 0,
+    channelIpCost: 0,
+    incentiveIncome: 0,
     ...partial,
   };
 }

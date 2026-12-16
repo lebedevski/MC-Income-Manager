@@ -9,10 +9,8 @@ import {
   diamondsToYuan,
   type SettlementNumbers,
 } from '../core/moduleIncome';
-import {
-  calcOfficialComponentIncome,
-  type OfficialMonthSummary,
-} from '../core/officialMonth';
+import type { OfficialMonthSummary } from '../core/officialMonth';
+import { incomeTaxOf } from '../core/profit';
 import { buildComponentStatement } from '../core/statement';
 import { copyTextToClipboard } from '../core/clipboard';
 
@@ -82,7 +80,7 @@ interface RowCalc {
   net: number;
   rd: number;
   subsidyPercent: number | null;
-  mode: 'official' | 'policy';
+  mode: 'official' | 'estimate' | 'policy';
 }
 
 /** 多选组件合并后的合计 */
@@ -100,7 +98,7 @@ interface MergedCalc {
   net: number;
   rdList: number[];
   subsidyList: number[];
-  mode: 'official' | 'policy';
+  mode: 'official' | 'estimate' | 'policy';
 }
 
 export function IncomeTab({
@@ -317,39 +315,107 @@ export function IncomeTab({
 
   const ecoFeeRate = ecoFeeInfo.rate;
 
-  /** 逐个组件算，官方数据可用就走官方公式，否则回退到政策估算 */
+  /** 有结算单的月份（官方行或手填）：直接用结算单字段按流水占比分摊 */
+  const settledFields = hasSettlement && row ? row : null;
+
+  /** 未结算月份估算优惠津贴：历史结算单里 优惠津贴 ÷ 钻石总流水 的加权平均（元/钻石） */
+  const incentivePerDiamond = useMemo(() => {
+    let sum = 0;
+    let flow = 0;
+    for (const r of settlement?.rows ?? []) {
+      if (r.month >= '2026-01' && r.totalDiamond > 0 && r.incentiveIncome > 0) {
+        sum += r.incentiveIncome;
+        flow += r.totalDiamond;
+      }
+    }
+    return flow > 0 ? sum / flow : 0;
+  }, [settlement]);
+
+  /** 组件占比的分母：官方月度总流水 > 结算单 total_diamond > 手填全站流水 */
+  const shareDenominator = useMemo(() => {
+    if (summary && summary.totalDiamond > 0) return summary.totalDiamond;
+    if (settledFields && settledFields.totalDiamond > 0) return settledFields.totalDiamond;
+    return accountTotalFlow;
+  }, [summary, settledFields, accountTotalFlow]);
+
+  /** 逐个组件算：结算月份按结算单字段分摊，未结算按官方月度流水 + Rd + 生态费率估算 */
   const perMod: RowCalc[] = useMemo(
     () =>
       pickedMods.map((mod) => {
         const flow = flowOf(mod.id);
+        const face = flow / 100;
+        const share = shareDenominator > 0 ? Math.min(1, flow / shareDenominator) : 0;
 
-        if (useOfficial && summary) {
-          const r = calcOfficialComponentIncome({
-            moduleFlow: flow,
-            summary,
-            settlement: settlementNumbers,
-            fallbackEcoRate: ecoFeeRate,
-          });
+        if (settledFields) {
+          // ---- 已结算 / 有结算单：月流水、生态费、分成、津贴、税、费都来自结算单 ----
+          const totalFlow =
+            settledFields.totalDiamond > 0 ? settledFields.totalDiamond : shareDenominator;
+          const monthEcoRate = totalFlow > 0 ? settledFields.channelIpCost / totalFlow : ecoFeeRate;
+          const rd =
+            settledFields.sharableFlow > 0 && settledFields.developerShare > 0
+              ? settledFields.developerShare / settledFields.sharableFlow
+              : summary?.rd ?? 0.5;
+          const cashTotal = Number(settleDraft.income) || 0;
+          const incentiveTotal = settledFields.incentiveIncome;
+          const devShare = Math.max(0, cashTotal - incentiveTotal) * share;
+          const incentive = incentiveTotal * share;
+          const cash = cashTotal * share;
+          const tax = (Number(settleDraft.tax) || 0) * share;
+          const tech = (Number(settleDraft.techServiceFee) || 0) * share;
+          const usage = (Number(settleDraft.totalUsagePrice) || 0) * share;
+          const eco = face * monthEcoRate;
+          const net = Math.max(0, cash - tax - tech - usage);
           return {
             mod,
             flow,
-            face: r.faceValue,
-            eco: r.ecoFee,
-            ecoRate: r.ecoRate,
-            devShare: r.developerShare,
-            incentive: r.incentive,
-            cash: r.cashIncome,
-            tax: r.tax,
-            taxPercent: r.taxPercent,
-            tech: r.techServiceFee,
-            usage: r.usageFee,
-            net: r.net,
-            rd: r.rd,
+            face,
+            eco,
+            ecoRate: monthEcoRate,
+            devShare,
+            incentive,
+            cash,
+            tax,
+            taxPercent: cash > 0 ? tax / cash : 0,
+            tech,
+            usage,
+            net,
+            rd,
             subsidyPercent: null,
             mode: 'official' as const,
           };
         }
 
+        if (useOfficial && summary) {
+          // ---- 未结算（如本月）：官方月度总流水 + 官方 Rd + 已结算月份的生态费率 ----
+          const rd = summary.rd;
+          const e = ecoFeeRate;
+          const devShare = face * (1 - e) * rd;
+          const incentive = flow * incentivePerDiamond;
+          const cash = devShare + incentive;
+          const tax = incomeTaxOf(cash);
+          const eco = face * e;
+          const net = Math.max(0, cash - tax);
+          return {
+            mod,
+            flow,
+            face,
+            eco,
+            ecoRate: e,
+            devShare,
+            incentive,
+            cash,
+            tax,
+            taxPercent: cash > 0 ? tax / cash : 0,
+            tech: 0,
+            usage: 0,
+            net,
+            rd,
+            subsidyPercent: null,
+            mode: 'estimate' as const,
+          };
+        }
+
+        // ---- 演示模式 / 没有任何官方数据：回退到政策估算 ----
         const res = calcModuleIncome({
           moduleFlow: flow,
           monthTotalFlow: Math.max(accountTotalFlow, flow),
@@ -357,34 +423,6 @@ export function IncomeTab({
           ecoFeeRate,
         });
         const est = res.estimate;
-        // 有结算单而没有官方月度数据时（极少见），用结算单口径的折算结果
-        if (res.actual) {
-          const shareOfMonth = accountTotalFlow > 0 ? flow / accountTotalFlow : 0;
-          const income = (Number(settleDraft.income) || 0) * shareOfMonth;
-          const tax = (Number(settleDraft.tax) || 0) * shareOfMonth;
-          const tech = (Number(settleDraft.techServiceFee) || 0) * shareOfMonth;
-          const usage = (Number(settleDraft.totalUsagePrice) || 0) * shareOfMonth;
-          const cash = income - (row?.playPlanIncome ?? 0) * shareOfMonth;
-          const net = Math.max(0, cash - tax - tech - usage);
-          return {
-            mod,
-            flow,
-            face: est.faceValue,
-            eco: est.ecoFee,
-            ecoRate: ecoFeeRate,
-            devShare: cash,
-            incentive: 0,
-            cash,
-            tax,
-            taxPercent: cash > 0 ? tax / cash : 0,
-            tech,
-            usage,
-            net,
-            rd: est.shareTier,
-            subsidyPercent: est.subsidyPercent,
-            mode: 'policy' as const,
-          };
-        }
         return {
           mod,
           flow,
@@ -409,11 +447,13 @@ export function IncomeTab({
       flowOf,
       useOfficial,
       summary,
+      settledFields,
+      shareDenominator,
+      incentivePerDiamond,
+      settleDraft,
       settlementNumbers,
       ecoFeeRate,
       accountTotalFlow,
-      settleDraft,
-      row?.playPlanIncome,
     ],
   );
 
@@ -447,12 +487,15 @@ export function IncomeTab({
       agg.rdList.push(item.rd);
       if (item.subsidyPercent !== null) agg.subsidyList.push(item.subsidyPercent);
     }
-    agg.ecoRate = summary?.ecoRate ?? ecoFeeRate;
+    agg.ecoRate = agg.face > 0 ? agg.eco / agg.face : ecoFeeRate;
     agg.taxPercent = agg.cash > 0 ? agg.tax / agg.cash : 0;
-    agg.mode = perMod.some((p) => p.mode === 'official') ? 'official' : 'policy';
+    agg.mode = perMod.some((p) => p.mode === 'official')
+      ? 'official'
+      : perMod.some((p) => p.mode === 'estimate')
+        ? 'estimate'
+        : 'policy';
     return agg;
-  }, [perMod, summary, ecoFeeRate]);
-
+  }, [perMod, ecoFeeRate]);
   const netRate = merged.face > 0 ? merged.net / merged.face : 0;
 
   /** 政策估算到手（用于对照，折叠里展示） */
@@ -906,9 +949,9 @@ export function IncomeTab({
           </div>
         </div>
         <div className="pref-desc" style={{ lineHeight: 1.9 }}>
-          {merged.mode === 'official' && summary ? (
+          {(merged.mode === 'official' || merged.mode === 'estimate') && summary ? (
             <>
-              <strong>{monthKey}（官方月度数据）</strong>：账号流水{' '}
+              <strong>{monthKey}（{merged.mode === 'official' ? '官方结算单' : '官方流水 + 估算'}）</strong>：账号流水{' '}
               {summary.totalDiamond.toLocaleString('zh-CN')} 钻石（面额 ¥
               {formatYuan(diamondsToYuan(summary.totalDiamond))}）→ 生态费{' '}
               {formatPercent(merged.ecoRate, 2)}（−¥{formatYuan(merged.eco)}）→ 开发者分成{' '}
@@ -940,10 +983,13 @@ export function IncomeTab({
             <summary>计算口径说明（抽成 / 税收版本 2026-01）</summary>
             <div className="pref-stack" style={{ marginTop: 8 }}>
               <div className="pref-desc">
-                · 分成比例 Rd：单作品最高钻石 ≥ 1000 万 → 55%；≥ 100 万 → 52.5%；否则 50%。
+                · 月总流水（每组件 total_diamond）来自官方「数据分析 → 月度汇总」；开发者分成、可分成流水、生态费用、优惠津贴、个税、技术服务费等来自「收益 → 结算记录」的结算单。
               </div>
               <div className="pref-desc">
-                · 生态费率 e = 1 − 开发者分成 ÷（钻石总流水 × Rd）；页面上的「反推平台实际生态费率」就是它。
+                · 分成比例 Rd：单作品最高钻石 ≥ 1000 万 → 55%；≥ 100 万 → 52.5%；否则 50%（单作品最高流水取自月度汇总）。
+              </div>
+              <div className="pref-desc">
+                · 生态费率 e = 1 − 开发者分成 ÷（钻石总流水 × Rd），等价于 1 − 可分成流水 ÷ 钻石总流水；未结算月份用已结算月份按流水加权的费率估算。
               </div>
               <div className="pref-desc">
                 · 开发者分成 = 钻石总流水 × (1 − e) × Rd；组件 i 的分成 ≈（组件 i 钻石流水 ÷ 账号总流水）×

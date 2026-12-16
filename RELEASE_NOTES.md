@@ -2,25 +2,24 @@
 
 ## 修复
 
-- **修复部分设备登录后仍提示「登录态失效」**：网页登录/Cookie 登录此前只保存了 NTES_SESS，而开发者接口还需要 S_INFO / P_INFO 等通行证 cookie。现在网页登录会返回整套 cookie（Android CookieManager / iOS WKWebView / 桌面 WebView 都改了），本地也会从 WebView 的 cookie 存储里按会话补齐；iOS 的接口请求也改用原生 URLSession（与 Android 一致，不再走 CapacitorHttp）。
-- **收益分析接入官方「数据分析 → 月度汇总」接口**：用 `data_analysis/month_detail` 系列（覆盖 pe / pc / lobby / jgpe / jgpc / jpe / jpc）一次拿到整月各组件数据（`total_diamond`、`channel_ip_cost`、`sharable_flow`、`developer_share`、`incentive_income`），替换原来逐个组件拉区间收益的做法。之前又慢又容易缺组件、漏数据；现在每月只发 5~7 个请求。
-- **按官方公式重算，和平台月度数据对齐**：
+- **修复部分设备登录后仍提示「登录态失效」**：网页登录 / Cookie 登录此前只保存了 NTES_SESS，而开发者接口还需要 S_INFO / P_INFO 等通行证 cookie。现在网页登录会返回整套 cookie（Android CookieManager / iOS WKWebView / 桌面 WebView 都改了），本地也会从 WebView 的 cookie 存储里按会话补齐；iOS 的接口请求也改用原生 URLSession（与 Android 一致，不再走 CapacitorHttp）。
+- **收益分析接入官方「数据分析 → 月度汇总」接口**：`data_analysis/month_detail` 系列（pe / pc / lobby / jgpe / jgpc / jpe / jpc）一次拿到整月各组件总流水（`total_diamond`），替换逐个组件拉区间收益——之前又慢又容易漏组件。每月只发 5~7 个请求。
+- **分成 / 生态费率改用结算单里的官方字段**：月度汇总只有「总流水」，开发者分成、可分成流水、平台生态费用、优惠津贴、个税、技术服务费等在「收益 → 结算记录」的结算单里。
+  - 生态费率 e = 1 − 开发者分成 ÷（钻石总流水 × Rd）＝ 1 − 可分成流水 ÷ 钻石总流水（修掉之前用月度接口推出 100% 的问题）
   - 分成比例 Rd 由「单作品最高钻石流水」决定：≥1000 万 → 55%，≥100 万 → 52.5%，否则 50%
-  - 生态费率 e = 1 − 开发者分成 ÷（钻石总流水 × Rd）
-  - 组件 i 的开发者分成 ≈（组件 i 钻石流水 ÷ 账号钻石总流水）× 账号开发者分成总额
-  - 现金收益 = 开发者分成 ÷ 100 + 优惠津贴
-  - 个税恢复官方三档：≤800 为 0，800~4000 按 (现金收益 − 800) × 20%，≥4000 按 16%
-  - 已结算月份：个税 / 技术服务费 / 资源使用费按结算单整月数字 × 组件流水占比折算
+  - 组件 i 的分成 ≈（组件 i 钻石流水 ÷ 账号钻石总流水）× 账号开发者分成总额；优惠津贴、个税、技术服务费、资源使用费按同一占比分摊
+  - 现金收益 = 开发者分成 ÷ 100 + 优惠津贴；个税恢复官方三档：≤800 为 0、800~4000 按 (现金收益 − 800) × 20%、≥4000 按 16%
+  - 未结算月份（如本月）：用月度总流水 + 官方 Rd + 已结算月份加权的生态费率 / 优惠津贴估算
 - **收益分析只保留钻石组件**（与模组页「仅钻石付费」一致）。
 - **监听轮询改为并行请求**：不再逐个组件 await，勾选很多组件时一轮拉取明显变快；失败的组件单独标为「没拉到」而不是 0 收益。
-- 反推生态费率优先用官方月度数据按上述 e 公式计算，拿不到时回退到之前的历史结算单逆推。
+- **新 logo**：换上苦力怕 + $ 徽标的绿蓝渐变新图标（桌面 / Android 自适应 / iOS / 网页 favicon 全套替换）。
+- **README**：下载入口放大，其余徽标缩小。
 
 ---
 # 开发者收益平台 v1.3.1
 
 ## 修复
 
-- **修复部分设备登录后仍提示「登录态失效」**：网页登录/Cookie 登录此前只保存了 NTES_SESS，而开发者接口还需要 S_INFO / P_INFO 等通行证 cookie。现在网页登录会返回整套 cookie（Android CookieManager / iOS WKWebView / 桌面 WebView 都改了），本地也会从 WebView 的 cookie 存储里按会话补齐；iOS 的接口请求也改用原生 URLSession（与 Android 一致，不再走 CapacitorHttp）。
 - **安装器可以正常覆盖安装**：程序清单从 `requireAdministrator` 改成 `asInvoker`（不再每次启动弹 UAC）。之前旧版本以管理员权限运行、即使最小化到托盘仍占着 exe，普通权限的安装器关不掉它，于是卡在「旧版本运行中，安装不了」。
 - **安装时清理旧版本**：新增 NSIS 安装钩子，安装前结束还残留的 `mccash.exe`，删除 v1.2.0 及更早的 `mccash` 安装（注册表卸载项、`%LOCALAPPDATA%\mccash` 目录、旧 `mccash.lnk` 快捷方式）。用户数据 `%LOCALAPPDATA%\io.github.lebedevski.mccash` 保留，登录态不丢。
 - **桌面快捷方式统一为「开发者收益平台」**：安装完成后自动创建中文名快捷方式（之前要在完成页手动勾选才会创建，没勾就只剩旧的 mccash 快捷方式）。

@@ -19,7 +19,6 @@ import type {
 } from './types';
 import { announceRevenue, announceSettlementOpen, prefetchAlipayVoice } from './core/audioAndSpeech';
 import { deriveEcoFeeRate } from './core/ecoFee';
-import { deriveEcoFeeFromOfficialMonths, recentMonthKeys } from './core/ecoOfficial';
 import { ECO_FEE_RATE, setActiveEcoFeeRate } from './core/profit';
 import { APP_VERSION, checkForUpdate, type UpdateInfo } from './core/updateChecker';
 import { clearAllPasswords, clearPassword, loadPassword, savePassword } from './core/secureStore';
@@ -155,8 +154,9 @@ export function App() {
     fromHistory: boolean;
   }>(() => {
     const saved = loadEcoFeeInfo();
-    setActiveEcoFeeRate(saved?.fromHistory ? saved.rate : null);
-    return saved ?? { rate: ECO_FEE_RATE, months: [], fromHistory: false };
+    const ok = saved && saved.fromHistory && saved.rate > 0 && saved.rate < 0.95;
+    setActiveEcoFeeRate(ok ? saved!.rate : null);
+    return ok ? saved! : { rate: ECO_FEE_RATE, months: [], fromHistory: false };
   });
 
 
@@ -856,29 +856,6 @@ export function App() {
           months: derived.months,
           fromHistory: derived.fromHistory,
         };
-        // 优先用官方「月度汇总」口径 e = 1 − 开发者分成 ÷ (钻石总流水 × Rd)；
-        // 取最近几个月（结算单里出现过的月份优先），拿不到再回退到结算单逆推值。
-        try {
-          const settleMonths = rows
-            .map((r) => r.month)
-            .filter((m) => /^\d{4}-\d{2}$/.test(m) && m >= '2026-01');
-          const candidates = Array.from(
-            new Set([
-              ...settleMonths.sort((a, b) => (a < b ? 1 : -1)),
-              ...recentMonthKeys(Date.now(), 3),
-            ]),
-          );
-          const official = await deriveEcoFeeFromOfficialMonths(
-            cookieNow,
-            candidates,
-            handleCookieRefreshed,
-          );
-          if (official) {
-            nextEco = { rate: official.rate, months: official.months, fromHistory: true };
-          }
-        } catch {
-          // 官方口径拿不到就沿用结算单逆推值
-        }
         setActiveEcoFeeRate(nextEco.fromHistory ? nextEco.rate : null);
         setEcoFeeInfo(nextEco);
         saveEcoFeeInfo(nextEco);

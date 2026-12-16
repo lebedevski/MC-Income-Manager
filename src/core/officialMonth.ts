@@ -117,9 +117,10 @@ export function buildOfficialMonthSummary(
   }
   const rd = rdOfMaxSingleFlow(maxSingleDiamond);
   let ecoRate: number | null = null;
-  if (totalDiamond > 0 && rd > 0) {
+  // 月度汇总接口只有总流水，分成字段通常为 0，拿不到分成时不要瞎算成 100%
+  if (totalDiamond > 0 && rd > 0 && developerShare > 0) {
     const rawEco = 1 - developerShare / (totalDiamond * rd);
-    if (Number.isFinite(rawEco)) ecoRate = Math.min(1, Math.max(0, rawEco));
+    if (Number.isFinite(rawEco) && rawEco >= 0 && rawEco <= 0.9) ecoRate = rawEco;
   }
   return {
     month,

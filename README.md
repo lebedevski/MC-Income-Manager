@@ -2,29 +2,32 @@
 
 <p align="center">
   <a href="https://github.com/lebedevski/MC-Income-Manager/releases/latest">
-    <img src="https://img.shields.io/github/v/release/lebedevski/MC-Income-Manager?style=for-the-badge&logo=github&logoColor=white&label=RELEASE&color=3C8527" alt="最新版本" />
+    <img src="https://img.shields.io/github/v/release/lebedevski/MC-Income-Manager?style=for-the-badge&logo=github&logoColor=white&label=DOWNLOAD%20LATEST&color=3C8527" height="56" alt="下载最新版本" />
   </a>
+</p>
+
+<p align="center">
   <a href="https://github.com/lebedevski/MC-Income-Manager/releases">
-    <img src="https://img.shields.io/github/downloads/lebedevski/MC-Income-Manager/total?style=for-the-badge&logo=github&logoColor=white&label=DOWNLOADS&color=3C8527" alt="下载量" />
+    <img src="https://img.shields.io/github/downloads/lebedevski/MC-Income-Manager/total?style=for-the-badge&logo=github&logoColor=white&label=DOWNLOADS&color=3C8527" height="20" alt="下载量" />
   </a>
-  <img src="https://img.shields.io/github/license/lebedevski/MC-Income-Manager?style=for-the-badge&logo=opensourceinitiative&logoColor=white&label=LICENSE&color=3C8527" alt="License MIT" />
+  <img src="https://img.shields.io/github/license/lebedevski/MC-Income-Manager?style=for-the-badge&logo=opensourceinitiative&logoColor=white&label=LICENSE&color=3C8527" height="20" alt="License MIT" />
   <a href="https://github.com/lebedevski/MC-Income-Manager/stargazers">
-    <img src="https://img.shields.io/github/stars/lebedevski/MC-Income-Manager?style=for-the-badge&logo=github&logoColor=white&label=STARS&color=3C8527" alt="Stars" />
+    <img src="https://img.shields.io/github/stars/lebedevski/MC-Income-Manager?style=for-the-badge&logo=github&logoColor=white&label=STARS&color=3C8527" height="20" alt="Stars" />
   </a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows-10%2F11-0078D4?style=for-the-badge&logo=windows11&logoColor=white" alt="Windows" />
-  <img src="https://img.shields.io/badge/Android-7%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" />
-  <img src="https://img.shields.io/badge/iOS-14%2B-000000?style=for-the-badge&logo=apple&logoColor=white" alt="iOS" />
+  <img src="https://img.shields.io/badge/Windows-10%2F11-0078D4?style=for-the-badge&logo=windows11&logoColor=white" height="18" alt="Windows" />
+  <img src="https://img.shields.io/badge/Android-7%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" height="18" alt="Android" />
+  <img src="https://img.shields.io/badge/iOS-14%2B-000000?style=for-the-badge&logo=apple&logoColor=white" height="18" alt="iOS" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Tauri-2.13-FFC131?style=for-the-badge&logo=tauri&logoColor=black" alt="Tauri 2" />
-  <img src="https://img.shields.io/badge/React-19.1-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 19" />
-  <img src="https://img.shields.io/badge/Vite-6.3-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite 6" />
-  <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript 5" />
-  <img src="https://img.shields.io/badge/Capacitor-7.6-119EFF?style=for-the-badge&logo=capacitor&logoColor=white" alt="Capacitor 7" />
+  <img src="https://img.shields.io/badge/Tauri-2.13-FFC131?style=for-the-badge&logo=tauri&logoColor=black" height="16" alt="Tauri 2" />
+  <img src="https://img.shields.io/badge/React-19.1-61DAFB?style=for-the-badge&logo=react&logoColor=black" height="16" alt="React 19" />
+  <img src="https://img.shields.io/badge/Vite-6.3-646CFF?style=for-the-badge&logo=vite&logoColor=white" height="16" alt="Vite 6" />
+  <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white" height="16" alt="TypeScript 5" />
+  <img src="https://img.shields.io/badge/Capacitor-7.6-119EFF?style=for-the-badge&logo=capacitor&logoColor=white" height="16" alt="Capacitor 7" />
 </p>
 
 给**网易《我的世界》开发者**用的收益小工具：自动盯着你的作品收益，到账了用真人语音播给你听，还能顺手算算这个月能拿多少钱。

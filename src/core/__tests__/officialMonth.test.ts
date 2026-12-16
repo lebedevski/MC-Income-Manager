@@ -59,16 +59,18 @@ describe('officialMonth: 官方月度口径', () => {
 
   it('组件分成按流水占比分摊：组件 i ≈ (组件流水 ÷ 账号总流水) × 账号开发者分成', () => {
     const rows = [
-      row({ iid: 'a', totalDiamond: 1_000_000, developerShare: 735_000 }), // 70% 分成
-      row({ iid: 'b', totalDiamond: 3_000_000, developerShare: 2_205_000 }),
+      row({ iid: 'a', totalDiamond: 1_000_000, sharableFlow: 700_000, developerShare: 367_500 }),
+      row({ iid: 'b', totalDiamond: 3_000_000, sharableFlow: 2_100_000, developerShare: 1_102_500 }),
     ];
     const summary = buildOfficialMonthSummary('2026-11', rows);
     const a = calcOfficialComponentIncome({ moduleFlow: 1_000_000, summary });
     const b = calcOfficialComponentIncome({ moduleFlow: 3_000_000, summary });
 
     expect(a.faceValue).toBe(10_000);
-    expect(a.developerShare).toBe(7350); // 735000 / 100 × 25%
-    expect(b.developerShare).toBe(22_050);
+    // 账号开发者分成合计 1,470,000 钻石（14700 元）按流水占比 25% / 75% 分摊
+    expect(a.developerShare).toBe(3675);
+    expect(b.developerShare).toBe(11025);
+    expect(summary.ecoRate).toBeCloseTo(0.3, 6);
     expect(a.ecoFee).toBeCloseTo(10_000 * summary.ecoRate!, 2);
     // 未结算：个税按官方三档
     expect(a.tax).toBeCloseTo(incomeTaxOf(a.cashIncome), 2);

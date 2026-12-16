@@ -50,7 +50,25 @@ export function deriveEcoFeeRateForMonth(row: SettlementRow): EcoFeeSingleMonth 
   const actualPreTax = (Number(row.income) || 0) - (Number(row.playPlanIncome) || 0);
   const base: EcoFeeSingleMonth = { month: row.month, actualPreTax, flow, rate: null };
 
-  if (flow <= 0 || actualPreTax <= 0) return base;
+  if (flow <= 0) return base;
+
+  // 官方结算单直接给了 开发者分成(钻石) / 可分成流水(钻石) / 钻石总流水：
+  //   Rd = 开发者分成 ÷ 可分成流水
+  //   e  = 1 − 开发者分成 ÷ (钻石总流水 × Rd)  = 1 − 可分成流水 ÷ 钻石总流水
+  const devShare = Number(row.developerShare) || 0;
+  const sharable = Number(row.sharableFlow) || 0;
+  if (devShare > 0 && sharable > 0) {
+    const rd = devShare / sharable; // 正常是 0.5 / 0.525 / 0.55
+    if (rd > 0.3 && rd <= 0.7) {
+      const e = 1 - devShare / (flow * rd);
+      if (Number.isFinite(e) && e >= 0 && e <= 0.9) {
+        return { ...base, rate: e };
+      }
+    }
+  }
+
+  // 没有分成字段（旧月份 / 字段为空）时回退到按政策公式逆推
+  if (actualPreTax <= 0) return base;
 
   const est = estimateProfit({
     modules: [{ name: row.month, flow }],
