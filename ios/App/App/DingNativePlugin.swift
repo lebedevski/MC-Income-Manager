@@ -18,7 +18,8 @@ public class DingNativePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerD
         CAPPluginMethod(name: "setIdleTimerDisabled", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureEncrypt", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureDecrypt", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "httpRequest", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "httpRequest", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getCookies", returnType: CAPPluginReturnPromise)
     ]
 
     private let synthesizer = AVSpeechSynthesizer()
@@ -142,6 +143,19 @@ public class DingNativePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerD
         return SymmetricKey(data: keyData)
     }
 
+    /// 读取 WKWebView 里 163.com 的 cookie（网页登录后的整套 cookie）
+    @objc func getCookies(_ call: CAPPluginCall) {
+        let urlString = call.getString("url") ?? "https://mcdev.webapp.163.com/"
+        let host = URL(string: urlString)?.host ?? "mcdev.webapp.163.com"
+        WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
+            let matched = cookies.filter { cookie in
+                let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
+                return !cookie.value.isEmpty && (host == domain || host.hasSuffix("." + domain))
+            }
+            let header = matched.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+            call.resolve(["cookies": header])
+        }
+    }
     /// 原生 HTTP：显式带 Cookie 并返回 Set-Cookie（Android 侧同理）
     @objc func httpRequest(_ call: CAPPluginCall) {
         guard let urlStr = call.getString("url"), let url = URL(string: urlStr) else {
@@ -255,7 +269,7 @@ private final class NeteaseLoginViewController: UIViewController, WKNavigationDe
         webView.navigationDelegate = self
         view.addSubview(webView)
 
-        readSessionCookie { [weak self] existing in
+        readSessionAndHeader { [weak self] existing, _ in
             self?.initialCookie = existing
         }
 
@@ -288,26 +302,29 @@ private final class NeteaseLoginViewController: UIViewController, WKNavigationDe
         checkCookies()
     }
 
-    private func readSessionCookie(_ completion: @escaping (String?) -> Void) {
+    private func readSessionAndHeader(_ completion: @escaping (String?, String) -> Void) {
         webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
-            let match = cookies.first { cookie in
-                cookie.name == "NTES_SESS" &&
-                !cookie.value.isEmpty &&
-                cookie.domain.contains("163.com")
+            let matched = cookies.filter { cookie in
+                cookie.domain.contains("163.com") && !cookie.value.isEmpty
             }
-            completion(match?.value)
+            let sess = matched.first { $0.name == "NTES_SESS" }?.value
+            var map = [String: String]()
+            for cookie in matched { map[cookie.name] = cookie.value }
+            let header = map.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+            completion(sess, header)
         }
     }
 
     private func checkCookies() {
         guard !completed else { return }
-        readSessionCookie { [weak self] found in
-            guard let self = self, let found = found, !found.isEmpty, !self.completed else { return }
+        readSessionAndHeader { [weak self] sess, header in
+            guard let self = self, let found = sess, !found.isEmpty, !self.completed else { return }
             let urlStr = self.webView.url?.absoluteString ?? ""
             let leftLogin = !urlStr.contains("#/login")
             let changed = self.initialCookie != found
             if changed || (leftLogin && self.pollTicks >= 2) {
-                self.finish(with: found)
+                // 返回整套 cookie（含 P_INFO / S_INFO），外层用它就能稳定保持登录
+                self.finish(with: header.isEmpty ? "NTES_SESS=\(found)" : header)
             }
         }
     }

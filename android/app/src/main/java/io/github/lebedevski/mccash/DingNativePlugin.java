@@ -28,6 +28,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import android.speech.tts.UtteranceProgressListener;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -284,6 +285,59 @@ public class DingNativePlugin extends Plugin {
      * 不走 CapacitorHttp：它在部分机型/版本上会丢掉手写的 Cookie 头，
      * 导致登录成功后马上「登录态失效」。这里用 HttpURLConnection 显式收发 Cookie。
      */
+    /** 读取 WebView 里同一域名的 cookie（网页登录后的整套 cookie） */
+    @PluginMethod
+    public void getCookies(PluginCall call) {
+        String url = call.getString("url", "https://mcdev.webapp.163.com/");
+        try {
+            String cookie = CookieManager.getInstance().getCookie(url);
+            JSObject ret = new JSObject();
+            ret.put("cookies", cookie == null ? "" : cookie);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "读取 cookie 失败" : e.getMessage());
+        }
+    }
+
+    private static java.util.Map<String, String> parseCookieMap(String header) {
+        java.util.Map<String, String> map = new java.util.LinkedHashMap<>();
+        if (header == null || header.isEmpty()) return map;
+        for (String part : header.split(";")) {
+            int eq = part.indexOf('=');
+            if (eq <= 0) continue;
+            map.put(part.substring(0, eq).trim(), part.substring(eq + 1).trim());
+        }
+        return map;
+    }
+
+    /**
+     * 把 WebView CookieManager 里同一会话的 cookie 合并进请求头：
+     * 只有 WebView 的 NTES_SESS 和本次请求的一致时才合并，避免切换账号后串 cookie。
+     */
+    private static String mergeWebViewCookies(String cookieHeader, String url) {
+        String provided = cookieHeader == null ? "" : cookieHeader.trim();
+        try {
+            String web = CookieManager.getInstance().getCookie(url);
+            if (web == null || web.isEmpty()) return provided;
+            java.util.Map<String, String> webMap = parseCookieMap(web);
+            java.util.Map<String, String> providedMap = parseCookieMap(provided);
+            String webSess = webMap.get("NTES_SESS");
+            String providedSess = providedMap.get("NTES_SESS");
+            if (webSess == null || providedSess == null || !webSess.equals(providedSess)) {
+                return provided;
+            }
+            java.util.Map<String, String> merged = new java.util.LinkedHashMap<>(webMap);
+            merged.putAll(providedMap);
+            StringBuilder sb = new StringBuilder();
+            for (java.util.Map.Entry<String, String> entry : merged.entrySet()) {
+                if (sb.length() > 0) sb.append("; ");
+                sb.append(entry.getKey()).append('=').append(entry.getValue());
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return provided;
+        }
+    }
     private static boolean isAllowedNeteaseUrl(String url) {
         return url.startsWith("https://mc-launcher.webapp.163.com/")
             || url.startsWith("https://dl.reg.163.com/");
@@ -335,8 +389,14 @@ public class DingNativePlugin extends Plugin {
                     "User-Agent",
                     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
                 );
-                if (cookieHeader != null && !cookieHeader.trim().isEmpty()) {
-                    conn.setRequestProperty("Cookie", cookieHeader.trim());
+                // 开发者接口要整套 cookie：拿不到通行证 cookie（网页登录场景）时，
+                // 用 WebView 的 CookieManager 里同一会话的 cookie 补齐
+                String cookieForHop = cookieHeader == null ? "" : cookieHeader.trim();
+                if (currentUrl.startsWith("https://mc-launcher.webapp.163.com/")) {
+                    cookieForHop = mergeWebViewCookies(cookieForHop, currentUrl);
+                }
+                if (!cookieForHop.isEmpty()) {
+                    conn.setRequestProperty("Cookie", cookieForHop);
                 }
 
                 if ("POST".equalsIgnoreCase(conn.getRequestMethod())) {

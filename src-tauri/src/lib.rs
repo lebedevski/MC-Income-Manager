@@ -184,7 +184,7 @@ async fn open_netease_login(app: AppHandle) -> Result<(), String> {
 
     // Record any pre-existing NTES_SESS? No: if user opens login when logged out,
     // wait until a valid NTES_SESS cookie is present after page load.
-    let initial_cookie = find_cookie(&login_win, &poll_urls);
+    let initial_cookie = find_cookie_header(&login_win, &poll_urls).map(|(sess, _)| sess);
     let mut waited_after_open = 0u32;
 
     tauri::async_runtime::spawn(async move {
@@ -198,7 +198,7 @@ async fn open_netease_login(app: AppHandle) -> Result<(), String> {
                 break;
             };
 
-            if let Some(found) = find_cookie(&win, &poll_urls) {
+            if let Some((found, found_header)) = find_cookie_header(&win, &poll_urls) {
                 // 关键：只认「新拿到的」会话。
                 // WebView2 里可能还留着上次的旧 NTES_SESS（大概率已过期），
                 // 如果直接把它当登录结果返回，外层校验就会报「登录态已失效」，而且用户根本来不及重新登录。
@@ -210,7 +210,7 @@ async fn open_netease_login(app: AppHandle) -> Result<(), String> {
 
                 // 兜底：万一网易复用了同一个 cookie 值，页面早已离开登录页且等了 ~70 秒也放行
                 if changed_from_initial || (left_login_page && waited_after_open >= 90) {
-                    let _ = app_handle.emit("netease-login-cookie", found);
+                    // 发整套 cookie 头（NTES_SESS + S_INFO + P_INFO…），只发 NTES_SESS 会 no_login\n                    let _ = app_handle.emit("netease-login-cookie", found_header);
                     let _ = win.close();
                     if let Some(main_win) = app_handle.get_webview_window("main") {
                         let _ = main_win.unminimize();
@@ -226,17 +226,33 @@ async fn open_netease_login(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn find_cookie(win: &tauri::WebviewWindow, urls: &[Url]) -> Option<String> {
+/// 返回 (NTES_SESS 值, 整套 cookie 头)。网页登录后的 cookie 里除了 NTES_SESS 还有
+/// S_INFO / P_INFO 等，接口校验要用整套，只发 NTES_SESS 会 no_login。
+fn find_cookie_header(win: &tauri::WebviewWindow, urls: &[Url]) -> Option<(String, String)> {
+    let mut sess: Option<String> = None;
+    let mut map: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     for url in urls {
         if let Ok(cookies) = win.cookies_for_url(url.clone()) {
             for c in cookies {
-                if c.name() == COOKIE_NAME && !c.value().trim().is_empty() {
-                    return Some(c.value().trim().to_string());
+                let value = c.value().trim().to_string();
+                if value.is_empty() {
+                    continue;
                 }
+                let name = c.name().to_string();
+                if name == COOKIE_NAME {
+                    sess = Some(value.clone());
+                }
+                map.entry(name).or_insert(value);
             }
         }
     }
-    None
+    let sess = sess?;
+    let header = map
+        .iter()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect::<Vec<_>>()
+        .join("; ");
+    Some((sess, header))
 }
 
 #[derive(serde::Serialize)]

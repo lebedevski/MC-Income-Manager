@@ -1,4 +1,4 @@
-import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { RuntimePlatform } from '../types';
 import { loadCookieHeader, replaceCookieInHeader } from './storage';
 
@@ -15,6 +15,9 @@ export interface DingNativePlugin {
     body?: string;
     cookieHeader?: string;
   }): Promise<{ status: number; body: string; setCookies: string[] }>;
+
+  /** 读取 WebView / WKWebView 里的 cookie（网页登录后的整套 cookie 在这里） */
+  getCookies(options: { url: string }): Promise<{ cookies: string }>;
 
   /** 用 AndroidKeyStore / Keychain 里的密钥做 AES-GCM 加密，返回 base64 密文 */
   secureEncrypt(options: { plain: string }): Promise<{ data: string }>;
@@ -92,7 +95,7 @@ export async function platformLoginPost(
     return { status: res.status, body: res.body, setCookies: res.setCookies ?? [] };
   }
 
-  if (runtime === 'capacitor-android') {
+  if (runtime === 'capacitor-android' || runtime === 'capacitor-ios') {
     const res = await DingNative.httpRequest({
       url,
       method: 'POST',
@@ -102,30 +105,8 @@ export async function platformLoginPost(
     return { status: res.status, body: res.body, setCookies: res.setCookies ?? [] };
   }
 
-  if (runtime === 'capacitor-ios') {
-    const res = await CapacitorHttp.post({
-      url,
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json, text/plain, */*',
-        Referer: 'https://mcdev.webapp.163.com/',
-        Origin: 'https://mcdev.webapp.163.com',
-        'User-Agent':
-          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
-      },
-      data: body,
-      connectTimeout: 20000,
-      readTimeout: 20000,
-    });
-    const text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? {});
-    const raw = res.headers?.['set-cookie'] ?? res.headers?.['Set-Cookie'] ?? '';
-    return {
-      status: res.status,
-      body: text,
-      setCookies: raw ? (Array.isArray(raw) ? raw : [String(raw)]) : [],
-    };
-  }
+  // iOS 也走原生 URLSession（CapacitorHttp 在部分 iOS 版本上同样会丢 Cookie 头）
+
 
   const resp = await fetch(url, {
     method: 'POST',
@@ -238,12 +219,63 @@ async function webDecrypt(payload: string): Promise<string> {
  * 只发 NTES_SESS 时 mc-launcher 会回 {"status":"no_login"}，表现就是「登录态失效」。
  * 这里以当前 NTES_SESS 为准，其它 cookie 沿用登录时保存的那套。
  */
-function buildCookieHeader(cookieValue: string): string {
-  const saved = loadCookieHeader();
-  if (saved && saved.includes('NTES_SESS=')) {
-    return replaceCookieInHeader(saved, 'NTES_SESS', cookieValue);
+function parseCookieHeader(header: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const part of String(header ?? '').split(';')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const name = part.slice(0, eq).trim();
+    const value = part.slice(eq + 1).trim();
+    if (name) map.set(name, value);
   }
-  return `NTES_SESS=${cookieValue}`;
+  return map;
+}
+
+function joinCookieMap(map: Map<string, string>): string {
+  return Array.from(map.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+}
+
+/** 读取 WebView / WKWebView 的 cookie 存储（网页登录后的全套 cookie 都在里面） */
+export async function platformGetWebviewCookies(url = 'https://mcdev.webapp.163.com/'): Promise<string> {
+  const runtime = detectRuntimePlatform();
+  if (runtime !== 'capacitor-android' && runtime !== 'capacitor-ios') return '';
+  try {
+    const res = await DingNative.getCookies({ url });
+    return String(res?.cookies ?? '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 接口请求要带整套登录 cookie（NTES_SESS + S_INFO + P_INFO…）。
+ * - 账号密码登录：登录时已经拿到整套（存 dsy_cookie_header_v1）
+ * - 网页登录 / Cookie 登录：本地可能只有 NTES_SESS，
+ *   如果 WebView 的 cookie 存储里有同一套会话，就把其它 cookie 补进来
+ */
+async function buildCookieHeader(cookieValue: string): Promise<string> {
+  const saved = loadCookieHeader();
+  let header =
+    saved && saved.includes('NTES_SESS=')
+      ? replaceCookieInHeader(saved, 'NTES_SESS', cookieValue)
+      : `NTES_SESS=${cookieValue}`;
+
+  if (/(?:^|;\s*)(P_INFO|S_INFO)=/.test(header)) return header;
+
+  const fromWebView = await platformGetWebviewCookies('https://mcdev.webapp.163.com/');
+  if (fromWebView) {
+    const webMap = parseCookieHeader(fromWebView);
+    const webSess = webMap.get('NTES_SESS');
+    // 只有 WebView 里的会话和当前 NTES_SESS 一致时才合并，避免切换账号时串 cookie
+    if (webSess && webSess === cookieValue) {
+      const merged = new Map(webMap);
+      for (const [k, v] of parseCookieHeader(header)) merged.set(k, v);
+      header = joinCookieMap(merged);
+    }
+  }
+  return header;
 }
 export async function platformHttpGet(
   baseUrl: string,
@@ -256,44 +288,21 @@ export async function platformHttpGet(
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<NativeHttpResponse>('netease_request', {
       url: fullUrl,
-      cookie: buildCookieHeader(cookieValue),
+      cookie: await buildCookieHeader(cookieValue),
     });
   }
 
-  if (runtime === 'capacitor-android') {
+  if (runtime === 'capacitor-android' || runtime === 'capacitor-ios') {
+    // 两端都走原生 HTTP：显式带 Cookie、回传 Set-Cookie，并自带重定向跟随（iOS 的 URLSession 默认跟随）
     const res = await DingNative.httpRequest({
       url: fullUrl,
       method: 'GET',
-      cookieHeader: buildCookieHeader(cookieValue),
+      cookieHeader: await buildCookieHeader(cookieValue),
     });
     return {
       status: res.status,
       body: res.body,
       refreshedCookie: extractNtesSessFromSetCookie(res.setCookies),
-    };
-  }
-
-  if (runtime === 'capacitor-ios') {
-    const res = await CapacitorHttp.get({
-      url: fullUrl,
-      headers: {
-        Cookie: buildCookieHeader(cookieValue),
-        Accept: 'application/json, text/plain, */*',
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      },
-      connectTimeout: 20000,
-      readTimeout: 20000,
-    });
-    const body = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? {});
-    const setCookieHeader =
-      res.headers?.['Set-Cookie'] ??
-      res.headers?.['set-cookie'] ??
-      undefined;
-    return {
-      status: res.status,
-      body,
-      refreshedCookie: extractNtesSessFromSetCookie(setCookieHeader),
     };
   }
 

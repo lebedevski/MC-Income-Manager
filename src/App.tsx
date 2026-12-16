@@ -51,6 +51,7 @@ import {
 import {
   detectRuntimePlatform,
   platformLoginPost,
+  platformGetWebviewCookies,
   platformOpenExternal,
   platformOpenOfficialLogin,
   platformUpdateKeepAlive,
@@ -349,6 +350,27 @@ export function App() {
     [handleCookieRefreshed, refreshRealMods, showToast],
   );
 
+  /** 网页登录 / Cookie 登录后：把整套 cookie（NTES_SESS + S_INFO + P_INFO…）存下来 */
+  const saveCapturedCookieHeader = useCallback(async (raw: string, sessionCookie: string) => {
+    const trimmed = String(raw ?? '')
+      .trim()
+      .replace(/^cookie\s*:\s*/i, '')
+      .replace(/[\r\n]+/g, ' ');
+    if (trimmed.includes('=')) {
+      saveCookieHeader(replaceCookieInHeader(trimmed, 'NTES_SESS', sessionCookie));
+      return;
+    }
+    // 只拿到 NTES_SESS 时，再从 WebView 的 cookie 存储里把其它 cookie 捞出来
+    try {
+      const fromWebView = await platformGetWebviewCookies('https://mcdev.webapp.163.com/');
+      const webSess = /(?:^|;\s*)NTES_SESS=([^;]+)/.exec(fromWebView)?.[1]?.trim();
+      if (fromWebView && webSess === sessionCookie) {
+        saveCookieHeader(replaceCookieInHeader(fromWebView, 'NTES_SESS', sessionCookie));
+      }
+    } catch {
+      // 拿不到就只发 NTES_SESS
+    }
+  }, []);
   const handleOfficialLogin = useCallback(async () => {
     setLoginLoading(true);
     setLoginError(null);
@@ -358,6 +380,7 @@ export function App() {
       if (!extracted) {
         throw new Error('未能提取到有效的 NTES_SESS 登录凭证');
       }
+      await saveCapturedCookieHeader(capturedCookie, extracted);
       await completeRealLogin(extracted);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '网页登录失败，请重试';
@@ -367,7 +390,7 @@ export function App() {
     } finally {
       setLoginLoading(false);
     }
-  }, [completeRealLogin]);
+  }, [completeRealLogin, saveCapturedCookieHeader]);
 
   // 有记住的密码时，登录页自动回填（密文由系统钥匙串/DPAPI 解密）
   useEffect(() => {
@@ -430,6 +453,7 @@ export function App() {
       setLoginLoading(true);
       setLoginError(null);
       try {
+        await saveCapturedCookieHeader(rawInput, extracted);
         await completeRealLogin(extracted);
       } catch (err) {
         setLoginError(err instanceof Error ? err.message : 'Cookie 校验失败，请检查是否已过期');
@@ -437,7 +461,7 @@ export function App() {
         setLoginLoading(false);
       }
     },
-    [completeRealLogin],
+    [completeRealLogin, saveCapturedCookieHeader],
   );
 
   const handleEnterDemo = useCallback(() => {

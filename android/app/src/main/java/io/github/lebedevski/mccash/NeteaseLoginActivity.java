@@ -149,12 +149,39 @@ public class NeteaseLoginActivity extends AppCompatActivity {
         }
     }
 
+    /** 把 WebView 里所有 .163.com 的 cookie 拼成整套 Cookie 头（NTES_SESS + S_INFO + P_INFO…） */
+    private String buildFullCookieHeader() {
+        CookieManager cm = CookieManager.getInstance();
+        java.util.Map<String, String> map = new java.util.LinkedHashMap<>();
+        for (String url : COOKIE_URLS) {
+            String raw = cm.getCookie(url);
+            if (raw == null || raw.isEmpty()) continue;
+            for (String part : raw.split(";")) {
+                int eq = part.indexOf('=');
+                if (eq <= 0) continue;
+                String k = part.substring(0, eq).trim();
+                String v = part.substring(eq + 1).trim();
+                if (!k.isEmpty() && !v.isEmpty()) map.put(k, v);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, String> e : map.entrySet()) {
+            if (sb.length() > 0) sb.append("; ");
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
     private void finishWithCookie(String cookie) {
         if (finished) return;
         finished = true;
         handler.removeCallbacks(cookiePoller);
+        String header = buildFullCookieHeader();
+        if (cookie != null && !cookie.isEmpty() && !header.contains("NTES_SESS=")) {
+            header = header.isEmpty() ? ("NTES_SESS=" + cookie) : ("NTES_SESS=" + cookie + "; " + header);
+        }
         Intent data = new Intent();
-        data.putExtra(EXTRA_COOKIE, cookie);
+        data.putExtra(EXTRA_COOKIE, header.isEmpty() ? cookie : header);
         setResult(RESULT_OK, data);
         finish();
     }

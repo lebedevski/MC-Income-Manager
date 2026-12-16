@@ -2,6 +2,7 @@
 
 ## 修复
 
+- **修复部分设备登录后仍提示「登录态失效」**：网页登录/Cookie 登录此前只保存了 NTES_SESS，而开发者接口还需要 S_INFO / P_INFO 等通行证 cookie。现在网页登录会返回整套 cookie（Android CookieManager / iOS WKWebView / 桌面 WebView 都改了），本地也会从 WebView 的 cookie 存储里按会话补齐；iOS 的接口请求也改用原生 URLSession（与 Android 一致，不再走 CapacitorHttp）。
 - **收益分析接入官方「数据分析 → 月度汇总」接口**：用 `data_analysis/month_detail` 系列（覆盖 pe / pc / lobby / jgpe / jgpc / jpe / jpc）一次拿到整月各组件数据（`total_diamond`、`channel_ip_cost`、`sharable_flow`、`developer_share`、`incentive_income`），替换原来逐个组件拉区间收益的做法。之前又慢又容易缺组件、漏数据；现在每月只发 5~7 个请求。
 - **按官方公式重算，和平台月度数据对齐**：
   - 分成比例 Rd 由「单作品最高钻石流水」决定：≥1000 万 → 55%，≥100 万 → 52.5%，否则 50%
@@ -19,6 +20,7 @@
 
 ## 修复
 
+- **修复部分设备登录后仍提示「登录态失效」**：网页登录/Cookie 登录此前只保存了 NTES_SESS，而开发者接口还需要 S_INFO / P_INFO 等通行证 cookie。现在网页登录会返回整套 cookie（Android CookieManager / iOS WKWebView / 桌面 WebView 都改了），本地也会从 WebView 的 cookie 存储里按会话补齐；iOS 的接口请求也改用原生 URLSession（与 Android 一致，不再走 CapacitorHttp）。
 - **安装器可以正常覆盖安装**：程序清单从 `requireAdministrator` 改成 `asInvoker`（不再每次启动弹 UAC）。之前旧版本以管理员权限运行、即使最小化到托盘仍占着 exe，普通权限的安装器关不掉它，于是卡在「旧版本运行中，安装不了」。
 - **安装时清理旧版本**：新增 NSIS 安装钩子，安装前结束还残留的 `mccash.exe`，删除 v1.2.0 及更早的 `mccash` 安装（注册表卸载项、`%LOCALAPPDATA%\mccash` 目录、旧 `mccash.lnk` 快捷方式）。用户数据 `%LOCALAPPDATA%\io.github.lebedevski.mccash` 保留，登录态不丢。
 - **桌面快捷方式统一为「开发者收益平台」**：安装完成后自动创建中文名快捷方式（之前要在完成页手动勾选才会创建，没勾就只剩旧的 mccash 快捷方式）。
@@ -39,6 +41,7 @@
 
 ## 修复
 
+- **修复部分设备登录后仍提示「登录态失效」**：网页登录/Cookie 登录此前只保存了 NTES_SESS，而开发者接口还需要 S_INFO / P_INFO 等通行证 cookie。现在网页登录会返回整套 cookie（Android CookieManager / iOS WKWebView / 桌面 WebView 都改了），本地也会从 WebView 的 cookie 存储里按会话补齐；iOS 的接口请求也改用原生 URLSession（与 Android 一致，不再走 CapacitorHttp）。
 - **程序名统一为「开发者收益平台」**：桌面窗口标题、Android 应用标题（最近任务/标题栏）、Capacitor appName；Windows 安装版的产品名/开始菜单快捷方式也改为中文显示名（exe 文件名仍是 mccash.exe）。
 - **修复 Android 登录态失效（已真机验证）**：登录后接口要带整套 cookie（NTES_SESS + S_INFO + P_INFO + l_s_x19…），只发 NTES_SESS 时 `mc-launcher` 会返回 `{"status":"no_login"}`；同时 Android 原生请求补上了 308 重定向跟随（`/incomes` → `/incomes/`）。
 
