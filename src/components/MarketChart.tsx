@@ -8,6 +8,7 @@ import {
   type ChartSeriesPoint,
   type IncomeIntraday,
 } from '../core/incomeChart';
+import { detectRuntimePlatform } from '../core/platform';
 
 interface MarketChartProps {
   /** 本地缓存的每日数据（不含今天也没关系） */
@@ -19,13 +20,6 @@ interface MarketChartProps {
   loading: boolean;
   onRefresh: () => void;
 }
-
-const W = 326;
-const H = 250;
-const X0 = 30;
-const X1 = W - 30;
-const Y0 = 12;
-const Y1 = H - 24;
 
 function niceAxis(maxVal: number): { step: number; top: number } {
   if (!Number.isFinite(maxVal) || maxVal <= 0) return { step: 1, top: 4 };
@@ -76,6 +70,21 @@ export function MarketChart({
   const [range, setRange] = useState<ChartRange>('day');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
+
+  // 移动端放大后横屏显示（CSS 旋转 90°，不用改系统方向）
+  const isMobile = useMemo(() => {
+    const r = detectRuntimePlatform();
+    return r === 'capacitor-android' || r === 'capacitor-ios';
+  }, []);
+  const landscape = expanded && isMobile;
+
+  // 放大后用更宽的画布比例（横屏铺满）
+  const W = expanded ? 680 : 326;
+  const H = expanded ? 240 : 250;
+  const X0 = 30;
+  const X1 = W - 30;
+  const Y0 = 12;
+  const Y1 = H - 24;
 
   useEffect(() => {
     if (!expanded) return;
@@ -187,7 +196,7 @@ export function MarketChart({
         : '点右上角刷新，会从官方「数据明细」拉取近 180 天的每日数据并缓存在本机；之后不会重复请求。';
 
   return (
-    <section className={`fl-card mkt-card${expanded ? ' expanded' : ''}`}>
+    <section className={`fl-card mkt-card${expanded ? ' expanded' : ''}${landscape ? ' mkt-landscape' : ''}`}>
       <div className="mkt-head">
         <span className="fl-card-label">
           <TrendingUp size={14} />
