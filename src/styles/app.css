@@ -1734,3 +1734,8 @@ details.pref-fold[open] > summary::before {
 .mkt-dot.white { background: #f6f7f8; }
 .mkt-dot.yellow { background: #f5c542; }
 .mkt-legend-hint { color: var(--text-3); font-size: 10.5px; }
+
+.mkt-dot.blue { background: #5aa9ff; }
+.mkt-card.expanded { position: fixed; inset: 0; z-index: 1200; overflow-y: auto; padding: 18px 16px 28px; background: var(--card); }
+.mkt-card.expanded .mkt-chart { max-width: 100%; }
+.mkt-card.expanded .mkt-price { font-size: 42px; }

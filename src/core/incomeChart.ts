@@ -19,6 +19,13 @@ export interface ChartDayPoint {
   active: number;
 }
 
+export interface IncomeIntraday {
+  /** YYYY-MM-DD（北京时间） */
+  date: string;
+  /** 每次监听轮询记一个点：时间戳 + 今日累计钻石 */
+  samples: Array<{ t: number; diamonds: number }>;
+}
+
 export interface IncomeChartCache {
   v: number;
   /** 上次向服务器拉取每日数据的时间（毫秒） */
@@ -26,9 +33,11 @@ export interface IncomeChartCache {
   /** 拉取时用到的组件列表签名（变了就重新拉） */
   scope: string;
   days: Record<string, ChartDayPoint>;
+  /** 今日分时样本（「时」视图用；只在监听轮询时累积） */
+  intraday?: IncomeIntraday;
 }
 
-export type ChartRange = 'day' | 'week' | 'month';
+export type ChartRange = 'hour' | 'day' | 'week' | 'month';
 
 const KEY = 'dsy_income_chart_v1';
 const CACHE_VERSION = 2;
@@ -73,6 +82,7 @@ export function loadIncomeChartCache(): IncomeChartCache {
       fetchedAt: Number(parsed.fetchedAt) || 0,
       scope: String(parsed.scope ?? ''),
       days,
+      intraday: sanitizeIntraday(parsed.intraday),
     };
   } catch {
     return emptyChartCache();
@@ -111,6 +121,7 @@ export function mergeChartDays(
     fetchedAt: meta?.fetchedAt ?? cache.fetchedAt,
     scope: meta?.scope ?? cache.scope,
     days,
+    intraday: cache.intraday,
   };
 }
 
@@ -131,7 +142,44 @@ export function recordChartDay(
   return { ...cache, days: { ...cache.days, [date]: next } };
 }
 
-/* -------------------------- 聚合（日 / 周 / 月） -------------------------- */
+function sanitizeIntraday(raw: unknown): IncomeIntraday | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Partial<IncomeIntraday>;
+  const date = String(obj.date ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Array.isArray(obj.samples)) return undefined;
+  const samples: Array<{ t: number; diamonds: number }> = [];
+  for (const s of obj.samples) {
+    const t = Number(s?.t);
+    const diamonds = Number(s?.diamonds);
+    if (Number.isFinite(t) && t > 0 && Number.isFinite(diamonds) && diamonds >= 0) {
+      samples.push({ t, diamonds });
+    }
+  }
+  samples.sort((a, b) => a.t - b.t);
+  return { date, samples };
+}
+
+/**
+ * 「时」视图：每次监听轮询把「今日累计」追加为一个分时样本。
+ * 跨天时重置；最多保留最近 288 个点（5 分钟一轮 = 24 小时）。
+ */
+export function recordIntradaySample(
+  cache: IncomeChartCache,
+  date: string,
+  t: number,
+  diamonds: number,
+): IncomeChartCache {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return cache;
+  const prev = cache.intraday && cache.intraday.date === date ? cache.intraday.samples : [];
+  const last = prev[prev.length - 1];
+  const samples =
+    last && t <= last.t
+      ? [...prev.slice(0, -1), { t, diamonds: num(diamonds) }]
+      : [...prev, { t, diamonds: num(diamonds) }].slice(-288);
+  return { ...cache, intraday: { date, samples } };
+}
+
+/* -------------------------- 聚合（时 / 日 / 周 / 月） -------------------------- */
 
 export interface ChartSeriesPoint {
   /** X 轴短标签 */
@@ -170,6 +218,7 @@ function mondayOf(dateKey: string): string {
 
 /**
  * 把缓存的每日数据按所选周期聚合成折线图的点：
+ * - 时：今日分时（监听轮询记录的点，今日累计）
  * - 日：近 30 天（每天一个点）
  * - 周：近 12 周（每周汇总）
  * - 月：近 6 个月（每月汇总）
@@ -178,8 +227,21 @@ export function chartSeriesForRange(
   days: Record<string, ChartDayPoint>,
   range: ChartRange,
   nowMs: number = Date.now(),
+  intraday?: IncomeIntraday,
 ): ChartSeriesPoint[] {
   const todayKey = beijingDateKey(nowMs);
+
+  if (range === 'hour') {
+    const samples = intraday && intraday.date === todayKey ? intraday.samples : [];
+    return samples.map((s) => {
+      const bj = new Date(s.t + 8 * 60 * 60 * 1000);
+      const label = `${String(bj.getUTCHours()).padStart(2, '0')}:${String(
+        bj.getUTCMinutes(),
+      ).padStart(2, '0')}`;
+      return { label, title: `${todayKey} ${label}`, diamonds: s.diamonds / 100, downloads: 0, active: 0 };
+    });
+  }
+
   const all = Object.values(days)
     .filter((p) => p.date <= todayKey)
     .sort((a, b) => (a.date < b.date ? -1 : 1));

@@ -1,16 +1,19 @@
-import { useMemo, useState } from 'react';
-import { RefreshCw, TrendingUp } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, TrendingUp, X } from 'lucide-react';
 import {
   beijingDateKey,
   chartSeriesForRange,
   type ChartDayPoint,
   type ChartRange,
   type ChartSeriesPoint,
+  type IncomeIntraday,
 } from '../core/incomeChart';
 
 interface MarketChartProps {
   /** 本地缓存的每日数据（不含今天也没关系） */
   days: Record<string, ChartDayPoint>;
+  /** 今日分时样本（监听轮询时记录） */
+  intraday?: IncomeIntraday;
   /** 当前今日累计钻石（实时） */
   todayDiamonds: number;
   loading: boolean;
@@ -50,20 +53,38 @@ function intShort(v: number): string {
 }
 
 const RANGES: Array<{ key: ChartRange; label: string }> = [
+  { key: 'hour', label: '时' },
   { key: 'day', label: '日' },
   { key: 'week', label: '周' },
   { key: 'month', label: '月' },
 ];
 
 const RANGE_HINT: Record<ChartRange, string> = {
+  hour: '今日分时 · 监听时每轮记录一个点',
   day: '近 30 天 · 每日',
   week: '近 12 周 · 每周汇总',
   month: '近 6 个月 · 每月汇总',
 };
 
-export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketChartProps) {
+export function MarketChart({
+  days,
+  intraday,
+  todayDiamonds,
+  loading,
+  onRefresh,
+}: MarketChartProps) {
   const [range, setRange] = useState<ChartRange>('day');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [expanded]);
 
   const now = Date.now();
   const todayKey = beijingDateKey(now);
@@ -86,8 +107,8 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
   }, [days, todayKey, todayDiamonds]);
 
   const series: ChartSeriesPoint[] = useMemo(
-    () => chartSeriesForRange(daysWithToday, range, now),
-    [daysWithToday, range, now],
+    () => chartSeriesForRange(daysWithToday, range, now, intraday),
+    [daysWithToday, range, now, intraday],
   );
 
   const todayYuan = todayDiamonds / 100;
@@ -111,8 +132,13 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
   const n = series.length;
   const sales = series.map((p) => p.diamonds);
   const activeVals = series.map((p) => p.active);
+  const hasActive = activeVals.some((v) => v > 0);
   const sAxis = niceAxis(Math.max(0, ...sales));
   const aAxis = niceAxis(Math.max(0, ...activeVals));
+  const avg = sales.length > 0 ? sales.reduce((a, b) => a + b, 0) / sales.length : 0;
+
+  /** 涨 → 红，跌 → 绿（A股习惯），没有对比数据时用白色 */
+  const lineColor = up === null ? '#f6f7f8' : up ? '#ff6b6b' : '#39d98a';
 
   const xs = (i: number) => (n <= 1 ? (X0 + X1) / 2 : X0 + ((X1 - X0) * i) / (n - 1));
   const yS = (v: number) => Y1 - ((Y1 - Y0) * v) / sAxis.top;
@@ -139,7 +165,7 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
   const crossY = n > 0 ? yS(sales[hi]) : 0;
   const crossAY = n > 0 ? yA(activeVals[hi]) : 0;
   const tipW = 106;
-  const tipH = 49;
+  const tipH = hasActive ? 49 : 40;
   let tipX = cross + 8;
   if (tipX + tipW > X1 + 24) tipX = cross - tipW - 8;
   tipX = Math.max(2, Math.min(tipX, W - tipW - 2));
@@ -153,14 +179,32 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
     setHoverIdx(Math.max(0, Math.min(n - 1, idx)));
   };
 
+  const emptyHint =
+    range === 'hour'
+      ? '「时」视图用监听轮询时记录的今日分时样本：开始监听后每轮会在这里多一个点。'
+      : loading
+        ? '正在拉取官方每日数据…'
+        : '点右上角刷新，会从官方「数据明细」拉取近 180 天的每日数据并缓存在本机；之后不会重复请求。';
+
   return (
-    <section className="fl-card mkt-card">
+    <section className={`fl-card mkt-card${expanded ? ' expanded' : ''}`}>
       <div className="mkt-head">
         <span className="fl-card-label">
           <TrendingUp size={14} />
           收益行情
         </span>
         <div className="mkt-head-right">
+          {expanded && (
+            <button
+              type="button"
+              className="mkt-refresh"
+              onClick={() => setExpanded(false)}
+              aria-label="关闭放大视图"
+              title="关闭（Esc）"
+            >
+              <X size={14} />
+            </button>
+          )}
           <button
             type="button"
             className="mkt-refresh"
@@ -217,9 +261,7 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
       </div>
 
       <div className="mkt-meta tabular">
-        <span>
-          {yesterdayYuan !== null ? `较昨日 ${money(yesterdayYuan)}` : '较昨日 —'}
-        </span>
+        <span>{yesterdayYuan !== null ? `较昨日 ${money(yesterdayYuan)}` : '较昨日 —'}</span>
         <span className="mkt-sep">·</span>
         <span>
           新增下载 <b>{downloads > 0 ? downloads.toLocaleString('zh-CN') : '—'}</b>
@@ -232,17 +274,13 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
 
       <div className="mkt-chart-cap">
         <span>走势 · {RANGE_HINT[range]}</span>
-        <span>右轴 · 活跃人数</span>
+        <span>{hasActive ? '右轴 · 活跃人数' : '双击折线图放大'}</span>
       </div>
 
       {n === 0 ? (
         <div className="mkt-empty">
           <div className="mkt-empty-title">暂无走势数据</div>
-          <div className="mkt-empty-sub">
-            {loading
-              ? '正在拉取官方每日数据…'
-              : '点右上角刷新，会从官方「数据明细」拉取近 180 天的每日数据并缓存在本机；之后不会重复请求。'}
-          </div>
+          <div className="mkt-empty-sub">{emptyHint}</div>
         </div>
       ) : (
         <svg
@@ -252,11 +290,13 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
           aria-label="总销售额与活跃人数折线图"
           onMouseMove={onMove}
           onMouseLeave={() => setHoverIdx(null)}
+          onDoubleClick={() => setExpanded((v) => !v)}
+          style={{ cursor: 'zoom-in' }}
         >
           <defs>
             <linearGradient id="mktAreaG" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#ffffff" stopOpacity="0.20" />
-              <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+              <stop offset="0" stopColor={lineColor} stopOpacity="0.22" />
+              <stop offset="1" stopColor={lineColor} stopOpacity="0" />
             </linearGradient>
             <filter id="mktGlow" x="-20%" y="-20%" width="140%" height="140%">
               <feGaussianBlur stdDeviation="2.2" result="b" />
@@ -294,16 +334,18 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
                 >
                   {moneyShort(v)}
                 </text>
-                <text
-                  x={X1 + 4}
-                  y={y + 3}
-                  textAnchor="start"
-                  fontSize="8.2"
-                  fill="#d9b243"
-                  fontFamily="ui-monospace,Consolas,monospace"
-                >
-                  {intShort(aAxis.step * k)}
-                </text>
+                {hasActive && (
+                  <text
+                    x={X1 + 4}
+                    y={y + 3}
+                    textAnchor="start"
+                    fontSize="8.2"
+                    fill="#d9b243"
+                    fontFamily="ui-monospace,Consolas,monospace"
+                  >
+                    {intShort(aAxis.step * k)}
+                  </text>
+                )}
               </g>
             );
           })}
@@ -332,20 +374,47 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
           <polyline
             points={salesPts}
             fill="none"
-            stroke="#f6f7f8"
+            stroke={lineColor}
             strokeWidth="2.1"
             strokeLinejoin="round"
             strokeLinecap="round"
             filter="url(#mktGlow)"
           />
-          <polyline
-            points={activePts}
-            fill="none"
-            stroke="#f5c542"
-            strokeWidth="1.9"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
+          {hasActive && (
+            <polyline
+              points={activePts}
+              fill="none"
+              stroke="#f5c542"
+              strokeWidth="1.9"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          )}
+
+          {/* 蓝色平均值线 */}
+          {avg > 0 && (
+            <g>
+              <line
+                x1={X0}
+                y1={yS(avg)}
+                x2={X1}
+                y2={yS(avg)}
+                stroke="#5aa9ff"
+                strokeWidth="1.4"
+                strokeDasharray="5 3"
+              />
+              <text
+                x={X1 - 2}
+                y={yS(avg) - 4}
+                textAnchor="end"
+                fontSize="8.4"
+                fill="#84c0ff"
+                fontFamily="ui-monospace,Consolas,monospace"
+              >
+                均值 {moneyShort(avg)}
+              </text>
+            </g>
+          )}
 
           {/* 十字光标 + 提示框 */}
           <line
@@ -368,8 +437,10 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
             strokeWidth="1"
             strokeDasharray="3 3"
           />
-          <circle cx={cross} cy={crossY} r="3.6" fill="#ffffff" stroke="#10151b" strokeWidth="1.4" />
-          <circle cx={cross} cy={crossAY} r="3.4" fill="#f5c542" stroke="#10151b" strokeWidth="1.4" />
+          <circle cx={cross} cy={crossY} r="3.6" fill={lineColor} stroke="#10151b" strokeWidth="1.4" />
+          {hasActive && (
+            <circle cx={cross} cy={crossAY} r="3.4" fill="#f5c542" stroke="#10151b" strokeWidth="1.4" />
+          )}
           <rect x={tipX} y={tipY} width={tipW} height={tipH} fill="#1b232c" stroke="#3d4a57" strokeWidth="1" />
           <text
             x={tipX + 6}
@@ -380,27 +451,39 @@ export function MarketChart({ days, todayDiamonds, loading, onRefresh }: MarketC
           >
             {series[hi].title}
           </text>
-          <text x={tipX + 6} y={tipY + 27} fontSize="9.2" fill="#ffffff">
+          <text x={tipX + 6} y={tipY + 27} fontSize="9.2" fill={lineColor}>
             销售额 {money(sales[hi])}
           </text>
-          <text x={tipX + 6} y={tipY + 40} fontSize="9.2" fill="#f5c542">
-            活跃 {activeVals[hi].toLocaleString('zh-CN')}
-          </text>
+          {hasActive && (
+            <text x={tipX + 6} y={tipY + 40} fontSize="9.2" fill="#f5c542">
+              活跃 {activeVals[hi].toLocaleString('zh-CN')}
+            </text>
+          )}
         </svg>
       )}
 
       <div className="mkt-legend">
         <div className="mkt-legend-items">
           <span>
-            <i className="mkt-dot white" />
+            <i className="mkt-dot" style={{ background: lineColor }} />
             总销售额
           </span>
-          <span>
-            <i className="mkt-dot yellow" />
-            活跃人数
-          </span>
+          {hasActive && (
+            <span>
+              <i className="mkt-dot yellow" />
+              活跃人数
+            </span>
+          )}
+          {avg > 0 && (
+            <span>
+              <i className="mkt-dot blue" />
+              平均值 {money(avg)}
+            </span>
+          )}
         </div>
-        <span className="mkt-legend-hint">{loading ? '更新中…' : '本地缓存 · 30 分钟内不重复请求'}</span>
+        <span className="mkt-legend-hint">
+          {loading ? '更新中…' : expanded ? '双击折线图或按 Esc 关闭' : '双击折线图放大 · 本地缓存 30 分钟内不重复请求'}
+        </span>
       </div>
     </section>
   );

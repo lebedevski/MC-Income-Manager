@@ -40,6 +40,7 @@ import {
   loadIncomeChartCache,
   mergeChartDays,
   recordChartDay,
+  recordIntradaySample,
   saveIncomeChartCache,
   type IncomeChartCache,
 } from './core/incomeChart';
@@ -685,9 +686,15 @@ export function App() {
 
         if (!activeProfile.isDemo) {
           const dateKey = beijingDateKey(nowMs);
-          const nextCache = recordChartDay(chartCacheRef.current, dateKey, {
+          const withDay = recordChartDay(chartCacheRef.current, dateKey, {
             diamonds: evalResult.totalTodayDiamonds,
           });
+          const nextCache = recordIntradaySample(
+            withDay,
+            dateKey,
+            nowMs,
+            evalResult.totalTodayDiamonds,
+          );
           chartCacheRef.current = nextCache;
           setChartCache(nextCache);
           saveIncomeChartCache(nextCache);
@@ -1217,6 +1224,7 @@ export function App() {
                 deltaSeries={deltaSeries}
                 totalSeries={totalSeries}
                 chartDays={chartCache.days}
+                chartIntraday={chartCache.intraday}
                 chartLoading={chartLoading}
                 onRefreshChart={() => void refreshIncomeChart(true)}
                 settings={settings}

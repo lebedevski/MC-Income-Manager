@@ -3,6 +3,7 @@ import {
   beijingDateKey,
   chartSeriesForRange,
   recordChartDay,
+  recordIntradaySample,
   emptyChartCache,
   type ChartDayPoint,
 } from '../incomeChart';
@@ -66,5 +67,27 @@ describe('incomeChart 每日缓存聚合', () => {
     c = recordChartDay(c, '2026-12-21', { diamonds: 8000 });
     expect(c.days['2026-12-21'].diamonds).toBe(8000);
     expect(c.days['2026-12-21'].downloads).toBe(0);
+  });
+});
+
+describe('incomeChart 时视图（今日分时）', () => {
+  const nowMs = Date.UTC(2026, 11, 21, 5); // 北京 13:00
+
+  it('记录轮询样本并按北京时间显示 HH:MM', () => {
+    let c = emptyChartCache();
+    c = recordIntradaySample(c, '2026-12-21', Date.UTC(2026, 11, 21, 1, 0), 1000);
+    c = recordIntradaySample(c, '2026-12-21', Date.UTC(2026, 11, 21, 1, 5), 1500);
+    const s = chartSeriesForRange({}, 'hour', nowMs, c.intraday);
+    expect(s.length).toBe(2);
+    expect(s[0].label).toBe('09:00');
+    expect(s[1].label).toBe('09:05');
+    expect(s[1].diamonds).toBe(15);
+  });
+
+  it('跨天会重置样本', () => {
+    let c = recordIntradaySample(emptyChartCache(), '2026-12-20', Date.UTC(2026, 11, 20, 1, 0), 1000);
+    c = recordIntradaySample(c, '2026-12-21', Date.UTC(2026, 11, 21, 1, 0), 200);
+    expect(c.intraday?.date).toBe('2026-12-21');
+    expect(c.intraday?.samples.length).toBe(1);
   });
 });

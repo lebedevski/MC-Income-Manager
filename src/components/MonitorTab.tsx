@@ -30,7 +30,7 @@ import {
 } from '../core/calc';
 import { ScallopedPlayButton, WavyProgress } from './FlPrimitives';
 import { MarketChart } from './MarketChart';
-import type { ChartDayPoint } from '../core/incomeChart';
+import type { ChartDayPoint, IncomeIntraday } from '../core/incomeChart';
 
 interface MonitorTabProps {
   profile: DeveloperProfile;
@@ -47,6 +47,7 @@ interface MonitorTabProps {
   totalSeries: number[];
   /** 每日数据缓存（收益行情折线图） */
   chartDays: Record<string, ChartDayPoint>;
+  chartIntraday?: IncomeIntraday;
   chartLoading: boolean;
   onRefreshChart: () => void;
   settings: BroadcastSettings;
@@ -97,6 +98,7 @@ export function MonitorTab({
   lastPollAt,
   secondsRemaining,
   chartDays,
+  chartIntraday,
   chartLoading,
   onRefreshChart,
   settings,
@@ -204,7 +206,7 @@ export function MonitorTab({
           </div>
         </section>
 
-        <MarketChart days={chartDays} todayDiamonds={todayTotalDiamonds} loading={chartLoading} onRefresh={onRefreshChart} />
+        <MarketChart days={chartDays} intraday={chartIntraday} todayDiamonds={todayTotalDiamonds} loading={chartLoading} onRefresh={onRefreshChart} />
       </div>
 
       {/* ROW 2: FlClash Mode Pills + Quick Toggle Switch Row */}
