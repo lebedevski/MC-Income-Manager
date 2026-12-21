@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   Activity,
-  ArrowDownRight,
-  ArrowUpRight,
   Bell,
   ChevronRight,
   Coins,
@@ -30,7 +28,9 @@ import {
   netRatePercent,
   getProfitFlowSnapshot,
 } from '../core/calc';
-import { MiniSparkline, ScallopedPlayButton, WavyProgress } from './FlPrimitives';
+import { ScallopedPlayButton, WavyProgress } from './FlPrimitives';
+import { MarketChart } from './MarketChart';
+import type { ChartDayPoint } from '../core/incomeChart';
 
 interface MonitorTabProps {
   profile: DeveloperProfile;
@@ -45,6 +45,10 @@ interface MonitorTabProps {
   secondsRemaining: number;
   deltaSeries: number[];
   totalSeries: number[];
+  /** 每日数据缓存（收益行情折线图） */
+  chartDays: Record<string, ChartDayPoint>;
+  chartLoading: boolean;
+  onRefreshChart: () => void;
   settings: BroadcastSettings;
   history: BroadcastRecord[];
   onToggleMonitoring: () => void;
@@ -92,8 +96,9 @@ export function MonitorTab({
   lastIntervalDiamonds,
   lastPollAt,
   secondsRemaining,
-  deltaSeries,
-  totalSeries,
+  chartDays,
+  chartLoading,
+  onRefreshChart,
   settings,
   history,
   onToggleMonitoring,
@@ -112,19 +117,7 @@ export function MonitorTab({
     ? Math.min(100, Math.max(0, ((intervalSec - secondsRemaining) / intervalSec) * 100))
     : 0;
 
-  const lastIntervalRmb = convertDiamondsToRmb(lastIntervalDiamonds, settings);
   const todayTotalRmb = convertDiamondsToRmb(todayTotalDiamonds, settings);
-
-  const totalOrders = useMemo(
-    () =>
-      selectedMods.reduce((sum, mod) => sum + (snapshots[mod.id]?.orderCount ?? 0), 0),
-    [selectedMods, snapshots],
-  );
-
-  const peakDelta = useMemo(() => {
-    const vals = [...deltaSeries, lastIntervalDiamonds];
-    return Math.max(0, ...vals);
-  }, [deltaSeries, lastIntervalDiamonds]);
 
   const topContributors = useMemo(() => {
     return selectedMods
@@ -211,65 +204,7 @@ export function MonitorTab({
           </div>
         </section>
 
-        <div className="bento-spark-pair">
-          {/* Interval Delta Sparkline Card */}
-          <section className="fl-card spark-card">
-            <div>
-              <div className="fl-card-head" style={{ marginBottom: 6 }}>
-                <span className="fl-card-label">
-                  <ArrowUpRight size={14} />
-                  区间新增
-                </span>
-                <span className="fl-card-meta tabular">峰值 {formatGrouped(peakDelta)}</span>
-              </div>
-              <div className="spark-figure-row tabular">
-                <span className="spark-figure">
-                  {settings.unit === 'diamond'
-                    ? formatGrouped(lastIntervalDiamonds)
-                    : formatRmbForDisplay(lastIntervalRmb)}
-                </span>
-                <span className="spark-unit">{settings.unit === 'diamond' ? '钻石' : '元'}</span>
-              </div>
-              <div className="spark-sub tabular">
-                {settings.unit === 'diamond'
-                  ? `折合 ¥${formatRmbForDisplay(lastIntervalRmb)}`
-                  : `原始 ${formatGrouped(lastIntervalDiamonds)} 钻石`}
-              </div>
-            </div>
-            <div className="spark-chart-wrap">
-              <MiniSparkline values={deltaSeries} softTone />
-            </div>
-          </section>
-
-          {/* Today Total Sparkline Card */}
-          <section className="fl-card spark-card">
-            <div>
-              <div className="fl-card-head" style={{ marginBottom: 6 }}>
-                <span className="fl-card-label">
-                  <ArrowDownRight size={14} />
-                  今日累计
-                </span>
-                <span className="fl-card-meta tabular">{totalOrders} 笔订单</span>
-              </div>
-              <div className="spark-figure-row tabular">
-                <span className="spark-figure">
-                  {settings.unit === 'diamond'
-                    ? formatGrouped(todayTotalDiamonds)
-                    : formatRmbForDisplay(todayTotalRmb)}
-                </span>
-                <span className="spark-unit">{settings.unit === 'diamond' ? '钻石' : '元'}</span>
-              </div>
-              <div className="spark-sub tabular">
-                {settings.unit === 'diamond'
-                  ? `折合 ¥${formatRmbForDisplay(todayTotalRmb)}`
-                  : `累计 ${formatGrouped(todayTotalDiamonds)} 钻石`}
-              </div>
-            </div>
-            <div className="spark-chart-wrap">
-              <MiniSparkline values={totalSeries} />
-            </div>
-          </section>
-        </div>
+        <MarketChart days={chartDays} todayDiamonds={todayTotalDiamonds} loading={chartLoading} onRefresh={onRefreshChart} />
       </div>
 
       {/* ROW 2: FlClash Mode Pills + Quick Toggle Switch Row */}

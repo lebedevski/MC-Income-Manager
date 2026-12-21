@@ -13,6 +13,11 @@ import type { OfficialMonthSummary } from '../core/officialMonth';
 import { incomeTaxOf } from '../core/profit';
 import { buildComponentStatement } from '../core/statement';
 import { copyTextToClipboard } from '../core/clipboard';
+import { loadMonthSummaryCache, saveMonthSummaryCache } from '../core/storage';
+
+/** 月度汇总缓存有效期：本月数据会变 → 10 分钟；历史月份基本不变 → 7 天 */
+const MONTH_CACHE_TTL_CURRENT = 10 * 60 * 1000;
+const MONTH_CACHE_TTL_PAST = 7 * 24 * 60 * 60 * 1000;
 
 interface IncomeTabProps {
   mods: ModItem[];
@@ -219,6 +224,19 @@ export function IncomeTab({
     }
     if (!force && (summaryKeyRef.current === month || summaryInFlightRef.current === month)) return;
 
+    // 本地缓存优先：有效期内直接用，不再向服务器重复请求
+    if (!force) {
+      const cached = loadMonthSummaryCache(month);
+      const ttl = month === getBeijingMonthKey() ? MONTH_CACHE_TTL_CURRENT : MONTH_CACHE_TTL_PAST;
+      if (cached && Date.now() - cached.at < ttl) {
+        summaryKeyRef.current = month;
+        setSummary(cached.summary);
+        setSummaryError(null);
+        setSummaryLoading(false);
+        return;
+      }
+    }
+
     summaryInFlightRef.current = month;
     setSummaryLoading(true);
     setSummaryError(null);
@@ -227,6 +245,7 @@ export function IncomeTab({
       if (monthKeyRef.current !== month) return; // 切了月份，丢弃过期响应
       summaryKeyRef.current = month;
       setSummary(s);
+      saveMonthSummaryCache(month, s);
       if (s.totalDiamond > 0) setMonthFlowDraft(String(s.totalDiamond));
     } catch (err) {
       if (monthKeyRef.current !== month) return;

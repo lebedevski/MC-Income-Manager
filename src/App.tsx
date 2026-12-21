@@ -33,6 +33,16 @@ import {
   formatRmbForDisplay,
   setProfitFlowSnapshot,
 } from './core/calc';
+import {
+  beijingDateKey,
+  CHART_FETCH_TTL_MS,
+  emptyChartCache,
+  loadIncomeChartCache,
+  mergeChartDays,
+  recordChartDay,
+  saveIncomeChartCache,
+  type IncomeChartCache,
+} from './core/incomeChart';
 import { DEMO_MODS, DEMO_PROFILE, DemoIncomeSimulator } from './core/demoProvider';
 import {
   createEmptyMonitorState,
@@ -43,6 +53,7 @@ import {
   AuthExpiredError,
   extractSessionCookie,
   fetchAllDeveloperMods,
+  fetchDailyIncomeRows,
   fetchDeveloperProfile,
   fetchModTodayIncome,
   fetchSettlementRows,
@@ -138,6 +149,10 @@ export function App() {
   const [deltaSeries, setDeltaSeries] = useState<number[]>([0, 300, 0, 600, 300, 900, 0]);
   const [totalSeries, setTotalSeries] = useState<number[]>([1200, 2100, 3600, 4800, 6200, 7400, 7900]);
 
+  // 收益行情折线图：每日数据缓存（本地优先，避免重复请求）
+  const [chartCache, setChartCache] = useState<IncomeChartCache>(() => loadIncomeChartCache());
+  const [chartLoading, setChartLoading] = useState(false);
+
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -170,6 +185,9 @@ export function App() {
   cookieRef.current = cookie;
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const chartCacheRef = useRef(chartCache);
+  chartCacheRef.current = chartCache;
+  const chartFetchingRef = useRef(false);
   /** 自动结算检查的节流时间（避免 effect 重跑时重复请求） */
   const lastAutoSettlementCheckRef = useRef(0);
 
@@ -308,6 +326,7 @@ export function App() {
         if (err instanceof AuthExpiredError) {
           setIsMonitoring(false);
           clearAccountSessionStorage();
+          setChartCache(emptyChartCache());
           setCookie('');
           setProfile(null);
           showToast('登录已过期，请重新登录网易开发者账号', true);
@@ -502,6 +521,7 @@ export function App() {
     monitorStartedAtRef.current = null;
     setUptimeSeconds(0);
     clearAccountSessionStorage();
+    setChartCache(emptyChartCache());
     clearAllPasswords();
     setInitialPassword('');
     setCookie('');
@@ -523,6 +543,56 @@ export function App() {
     showToast('已退出开发者账号');
   }, [showToast]);
 
+  /** 收益行情：拉取每日数据（本地缓存优先，30 分钟内不重复请求服务器） */
+  const refreshIncomeChart = useCallback(
+    async (force = false) => {
+      const cookieNow = cookieRef.current;
+      const activeProfile = profileRef.current;
+      if (!cookieNow || !activeProfile || activeProfile.isDemo) return;
+      if (chartFetchingRef.current) return;
+
+      const cache = chartCacheRef.current;
+      const modIds = selectedModsRef.current.map((m) => m.id);
+      const scope = modIds.slice().sort().join(',');
+      const fresh =
+        cache.fetchedAt > 0 &&
+        Date.now() - cache.fetchedAt < CHART_FETCH_TTL_MS &&
+        cache.scope === scope;
+      if (!force && fresh) return;
+
+      chartFetchingRef.current = true;
+      setChartLoading(true);
+      try {
+        const nowMs = Date.now();
+        // 今天的数据平台还没结算（默认到昨天），从 180 天前拉到昨天
+        const endDate = beijingDateKey(nowMs - 86_400_000).replace(/-/g, '');
+        const startDate = beijingDateKey(nowMs - 179 * 86_400_000).replace(/-/g, '');
+        const rows = await fetchDailyIncomeRows(
+          cookieNow,
+          { startDate, endDate, modIds },
+          handleCookieRefreshed,
+        );
+        if (rows.length > 0 || force) {
+          const merged = mergeChartDays(chartCacheRef.current, rows, {
+            fetchedAt: Date.now(),
+            scope,
+          });
+          chartCacheRef.current = merged;
+          setChartCache(merged);
+          saveIncomeChartCache(merged);
+        }
+      } catch (err) {
+        // 拉不到每日数据 → 先用本地缓存 / 今日快照的画，不打扰用户
+        if (err instanceof AuthExpiredError) {
+          // 登录态统一在别的流程里提示
+        }
+      } finally {
+        chartFetchingRef.current = false;
+        setChartLoading(false);
+      }
+    },
+    [handleCookieRefreshed],
+  );
   const runPollCycle = useCallback(
     async (opts?: { simulateOrderInDemo?: boolean; manual?: boolean }) => {
       const activeProfile = profile;
@@ -613,6 +683,16 @@ export function App() {
         setTotalSeries((prev) => [...prev.slice(-11), evalResult.totalTodayDiamonds]);
         setLastPollAt(nowMs);
 
+        if (!activeProfile.isDemo) {
+          const dateKey = beijingDateKey(nowMs);
+          const nextCache = recordChartDay(chartCacheRef.current, dateKey, {
+            diamonds: evalResult.totalTodayDiamonds,
+          });
+          chartCacheRef.current = nextCache;
+          setChartCache(nextCache);
+          saveIncomeChartCache(nextCache);
+        }
+
         if (evalResult.isBaselineInitOnly) {
           if (opts?.manual) {
             showToast(`已建立基线：今日累计 ${evalResult.totalTodayDiamonds} 钻石`);
@@ -643,6 +723,7 @@ export function App() {
           setIsMonitoring(false);
           nextPollAtRef.current = null;
           clearAccountSessionStorage();
+          setChartCache(emptyChartCache());
           setCookie('');
           setProfile(null);
           showToast('网易登录态已失效，请重新登录', true);
@@ -880,6 +961,7 @@ export function App() {
         if (err instanceof AuthExpiredError) {
           setIsMonitoring(false);
           clearAccountSessionStorage();
+          setChartCache(emptyChartCache());
           setCookie('');
           setProfile(null);
           showToast('登录已过期，请重新登录网易开发者账号', true);
@@ -898,6 +980,12 @@ export function App() {
 
   /** 是否已用真实账号登录（cookie 每次响应都会轮换，不能用它当 effect 依赖） */
   const loggedIn = Boolean(cookie && profile && !profile.isDemo);
+
+  // 收益行情：登录后先用本地缓存；缓存过期才拉一次每日数据
+  useEffect(() => {
+    if (!loggedIn) return;
+    void refreshIncomeChart(false);
+  }, [loggedIn, refreshIncomeChart]);
 
   useEffect(() => {
     if (!settings.settlementWatch || !loggedIn) return;
@@ -1128,6 +1216,9 @@ export function App() {
                 secondsRemaining={secondsRemaining}
                 deltaSeries={deltaSeries}
                 totalSeries={totalSeries}
+                chartDays={chartCache.days}
+                chartLoading={chartLoading}
+                onRefreshChart={() => void refreshIncomeChart(true)}
                 settings={settings}
                 history={history}
                 onToggleMonitoring={handleToggleMonitoring}

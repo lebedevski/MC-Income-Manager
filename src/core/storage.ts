@@ -6,6 +6,9 @@ import {
   type ModItem,
 } from '../types';
 
+import { clearIncomeChartCache } from './incomeChart';
+import type { OfficialMonthSummary } from './officialMonth';
+
 const KEYS = {
   cookie: 'dsy_session_cookie_v1',
   profile: 'dsy_profile_v1',
@@ -118,6 +121,8 @@ export function clearAccountSessionStorage(): void {
   saveProfile(null);
   saveMods([]);
   saveSelectedModIds([]);
+  clearMonthSummaryCache();
+  clearIncomeChartCache();
 }
 
 /** 已经提醒过的结算月份（用于通知去重，同一批可结算月份只提醒一次） */
@@ -245,6 +250,60 @@ export function saveDismissedUpdateVersion(version: string): void {
   try {
     if (!version) localStorage.removeItem(KEYS.updateDismissed);
     else localStorage.setItem(KEYS.updateDismissed, version);
+  } catch {
+    // ignore
+  }
+}
+/* ------------------------------------------------------------------------------------------------
+ * 官方月度汇总的本地缓存
+ * 同一账号同一个月，有效期内不重复向服务器发那 5~7 个请求；点「重新获取」才强制刷新。
+ * ---------------------------------------------------------------------------------------------- */
+const MONTH_SUMMARY_CACHE_KEY = 'dsy_month_summary_cache_v1';
+
+interface MonthSummaryCacheEntry {
+  at: number;
+  summary: OfficialMonthSummary;
+}
+
+function readMonthSummaryCache(): Record<string, MonthSummaryCacheEntry> {
+  try {
+    const raw = localStorage.getItem(MONTH_SUMMARY_CACHE_KEY);
+    if (!raw) return {};
+    const obj = JSON.parse(raw) as unknown;
+    if (!obj || typeof obj !== 'object') return {};
+    return obj as Record<string, MonthSummaryCacheEntry>;
+  } catch {
+    return {};
+  }
+}
+
+export function loadMonthSummaryCache(
+  monthKey: string,
+): { summary: OfficialMonthSummary; at: number } | null {
+  const entry = readMonthSummaryCache()[monthKey];
+  if (!entry || !entry.summary || typeof entry.at !== 'number') return null;
+  return { summary: entry.summary, at: entry.at };
+}
+
+export function saveMonthSummaryCache(monthKey: string, summary: OfficialMonthSummary): void {
+  try {
+    const all = readMonthSummaryCache();
+    all[monthKey] = { at: Date.now(), summary };
+    // 只留最近 24 个月，别无限涨
+    const keys = Object.keys(all).sort();
+    while (keys.length > 24) {
+      const old = keys.shift();
+      if (old) delete all[old];
+    }
+    localStorage.setItem(MONTH_SUMMARY_CACHE_KEY, JSON.stringify(all));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function clearMonthSummaryCache(): void {
+  try {
+    localStorage.removeItem(MONTH_SUMMARY_CACHE_KEY);
   } catch {
     // ignore
   }

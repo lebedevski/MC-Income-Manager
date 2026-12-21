@@ -6,6 +6,7 @@ import {
   type OfficialMonthRow,
   type OfficialMonthSummary,
 } from './officialMonth';
+import type { ChartDayPoint } from './incomeChart';
 
 export const NETEASE_MC_DEV_API = 'https://mc-launcher.webapp.163.com';
 export const NETEASE_LOGIN_PAGE = 'https://mcdev.webapp.163.com/#/login/';
@@ -711,4 +712,89 @@ export async function fetchOfficialMonthSummary(
     .filter((r) => r.month === monthKey && r.iid);
 
   return buildOfficialMonthSummary(monthKey, rows);
+}
+/* ------------------------------------------------------------------------------------------------
+ * 「收益行情」折线图的每日数据
+ *
+ * 来自官方「数据分析 → 数据明细」页背后的接口：`data_analysis{/goods/,/multi/}day_detail/`
+ *  - 参数：platform / category / start_date / end_date（YYYYMMDD）/ sort=dateid&order=ASC /
+ *          start=0&span=999999999 / mc_type / item_list_str=组件ID逗号分隔
+ *  - 返回每天一行：dateid、diamond、download_num、DAU / dau、cnt_buy、points 等
+ *  - 七个 tab（pe / pc / lobby / jgpe / jgpc / jpe / jpc）加起来 = 账号每天的总销售额、新增下载、活跃人数
+ * ---------------------------------------------------------------------------------------------- */
+
+function dateKeyOfDateId(raw: unknown): string {
+  const digits = String(raw ?? '').replace(/[^0-9]/g, '');
+  if (digits.length < 8) return '';
+  return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+}
+
+function numOf(row: Record<string, unknown>, keys: string[]): number {
+  for (const k of keys) {
+    const v = row[k];
+    if (v !== undefined && v !== null && v !== '') {
+      const n = Number(v);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return 0;
+}
+
+/**
+ * 拉取每日数据（近 N 天）。一次请求覆盖所有 tab；失败不抛（返回已凑到的部分），
+ * 登录失效才抛 AuthExpiredError。调用方负责缓存结果，别每次界面渲染都调。
+ */
+export async function fetchDailyIncomeRows(
+  cookie: string,
+  opts: { startDate: string; endDate: string; modIds: string[] },
+  onCookieRefreshed?: (newCookie: string) => void,
+): Promise<ChartDayPoint[]> {
+  const tasks = OFFICIAL_MONTH_SPECS.map(async (spec) => {
+    const params = new URLSearchParams();
+    params.set('platform', spec.platform);
+    params.set('category', spec.category);
+    params.set('start_date', opts.startDate);
+    params.set('end_date', opts.endDate);
+    params.set('sort', 'dateid');
+    params.set('order', 'ASC');
+    params.set('start', '0');
+    params.set('span', '999999999');
+    if (spec.mcType) params.set('mc_type', spec.mcType);
+    if (opts.modIds.length > 0) params.set('item_list_str', opts.modIds.join(','));
+    if (spec.platform === 'pe') params.set('is_need_us_rank_data', 'true');
+    const path = spec.path.replace('month_detail/', 'day_detail/');
+    const data = await requestNeteaseJson<unknown>(`${path}?${params.toString()}`, cookie, onCookieRefreshed);
+    return extractOfficialRows(data);
+  });
+
+  const settled = await Promise.allSettled(tasks);
+  let authError: unknown = null;
+  for (const r of settled) {
+    if (r.status === 'rejected' && r.reason instanceof AuthExpiredError) authError = authError ?? r.reason;
+  }
+  if (authError) throw authError;
+
+  // 注意：pe / pc 两个 tab 会返回同一批行（同一 iid + dateid），不能简单相加 → 按 dateid+iid 去重
+  const seen = new Map<string, Record<string, unknown>>();
+  for (const r of settled) {
+    if (r.status !== 'fulfilled') continue;
+    for (const raw of r.value as Array<Record<string, unknown>>) {
+      const date = dateKeyOfDateId(raw.dateid ?? raw.date_id ?? raw.date);
+      if (!date) continue;
+      const iid = String(raw.iid ?? raw.item_id ?? raw.res_id ?? '');
+      const key = iid ? `${date}|${iid}` : `${date}|#${seen.size}`;
+      if (!seen.has(key)) seen.set(key, raw);
+    }
+  }
+  const byDate = new Map<string, ChartDayPoint>();
+  for (const raw of seen.values()) {
+    const date = dateKeyOfDateId(raw.dateid ?? raw.date_id ?? raw.date);
+    if (!date) continue;
+    const prev = byDate.get(date) ?? { date, diamonds: 0, downloads: 0, active: 0 };
+    prev.diamonds += numOf(raw, ['diamond', 'total_diamond', 'total_diamonds']);
+    prev.downloads += numOf(raw, ['download_num', 'total_download_num']);
+    prev.active += numOf(raw, ['DAU', 'dau', 'avg_dau', 'total_dau']);
+    byDate.set(date, prev);
+  }
+  return Array.from(byDate.values()).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
